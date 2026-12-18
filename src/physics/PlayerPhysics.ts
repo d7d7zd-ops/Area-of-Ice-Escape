@@ -1,0 +1,299 @@
+import {
+  BUMPER_HOLD,
+  BUMPER_IMPULSE,
+  COYOTE_TIME,
+  DRIFT_LAG,
+  HOP_BUFFER,
+  HOP_COOLDOWN,
+  HOP_DASH_TIME,
+  HOP_DISTANCE,
+  ICE_SPEED,
+  ICE_TURN_RATE,
+  MOUSE_DEADZONE,
+  NITRO_SPEED,
+  NITRO_TURN_RATE,
+  SNOW_SPEED,
+  SPEED_ACCEL,
+} from '../config/constants';
+import { angleDiff, approach, clamp, wrapAngle } from '../engine/MathUtil';
+import { TileType, type CheckpointDef, type Vec2 } from '../level/types';
+import type { Terrain } from './Collision';
+
+/** Steering intent already resolved into world space for one fixed step. */
+export interface SteerInput {
+  /** Absolute target heading (mouse / stick) or null to hold course. */
+  targetAngle: number | null;
+  /** Keyboard relative turn axis: -1 CCW, +1 CW. */
+  turnAxis: number;
+  /** Keyboard forward held (walks on snow). */
+  forward: boolean;
+  hop: boolean;
+  hopFromForward: boolean;
+  /** Any intent at all this step (releases the spawn hold). */
+  intent: boolean;
+}
+
+export type StepEvent = 'hop' | 'hop-ready' | 'land' | 'leave-snow' | 'fall';
+
+/**
+ * Ice skater kinematics: constant linear speed, heading rotates toward the target at a capped
+ * angular rate (minimum turn radius = v/ω), velocity direction lags the heading (drift),
+ * zero-inertia walking on snow, a short blink ("hop") and coyote time over the void.
+ */
+export class PlayerPhysics {
+  pos: Vec2 = { x: 0, y: 0 };
+  prevPos: Vec2 = { x: 0, y: 0 };
+  /** Facing angle θ. */
+  heading = 0;
+  prevHeading = 0;
+  /** Actual velocity direction φ (lags θ). */
+  velDir = 0;
+  speed = 0;
+  /** Surface under the centre at the end of the last step. */
+  surface: TileType = TileType.Snow;
+  /** Last non-void surface (movement params while hanging over the edge). */
+  lastGround: TileType = TileType.Snow;
+
+  /** Waiting on the spawn snow for the first input. */
+  spawnHold = true;
+  hopUnlocked = true;
+  hopCooldown = 0;
+  /** >0 while the blink displacement is in progress. */
+  hopTimer = 0;
+  private hopFrom: Vec2 = { x: 0, y: 0 };
+  private hopTo: Vec2 = { x: 0, y: 0 };
+  private hopBuffer = 0;
+  private hopBufferForward = false;
+  /** Seconds the centre has been over the void. */
+  coyote = 0;
+  /** Bumper impulse timers. */
+  private boostT = 0;
+  boostMul = 1;
+  /** Extra carry velocity from moving platforms (tiles/s). */
+  carry: Vec2 = { x: 0, y: 0 };
+  /** Signed slip angle heading − velocity (drift amount). */
+  slip = 0;
+  /** |turn rate| / max turn rate this step, 0..1 (drives scrape audio & sparks). */
+  turnIntensity = 0;
+  /** True while on curse ice. */
+  cursed = false;
+
+  readonly events: StepEvent[] = [];
+
+  reset(cp: CheckpointDef): void {
+    this.pos = { ...cp.pos };
+    this.prevPos = { ...cp.pos };
+    this.heading = this.prevHeading = this.velDir = cp.facing;
+    this.speed = 0;
+    this.surface = TileType.Snow;
+    this.lastGround = TileType.Snow;
+    this.spawnHold = true;
+    this.hopCooldown = 0;
+    this.hopTimer = 0;
+    this.hopBuffer = 0;
+    this.coyote = 0;
+    this.boostT = 0;
+    this.boostMul = 1;
+    this.carry = { x: 0, y: 0 };
+    this.slip = 0;
+    this.turnIntensity = 0;
+    this.cursed = false;
+    this.events.length = 0;
+  }
+
+  get airborne(): boolean {
+    return this.hopTimer > 0;
+  }
+
+  get moving(): boolean {
+    return this.speed > 0.01 || this.hopTimer > 0;
+  }
+
+  /** World-space velocity for camera look-ahead and effects. */
+  get velocity(): Vec2 {
+    return {
+      x: Math.cos(this.velDir) * this.speed + this.carry.x,
+      y: Math.sin(this.velDir) * this.speed + this.carry.y,
+    };
+  }
+
+  /** 0 = just used, 1 = ready. */
+  get hopReadiness(): number {
+    return 1 - clamp(this.hopCooldown / HOP_COOLDOWN, 0, 1);
+  }
+
+  /** Immediately refill the hop (energy crystal). */
+  refillHop(): void {
+    if (this.hopCooldown > 0) {
+      this.hopCooldown = 0;
+      this.events.push('hop-ready');
+    }
+  }
+
+  /** Bounce off a bumper: elastic reflection with a temporary speed impulse. */
+  bounce(newHeading: number, newPos: Vec2): void {
+    this.pos = newPos;
+    this.heading = this.velDir = wrapAngle(newHeading);
+    this.boostT = 0;
+    this.boostMul = BUMPER_IMPULSE;
+    if (this.speed < ICE_SPEED) this.speed = ICE_SPEED;
+    this.spawnHold = false;
+  }
+
+  step(dt: number, input: SteerInput, terrain: Terrain): void {
+    this.events.length = 0;
+    this.prevPos.x = this.pos.x;
+    this.prevPos.y = this.pos.y;
+    this.prevHeading = this.heading;
+
+    // ---- Cooldowns ----
+    if (this.hopCooldown > 0) {
+      this.hopCooldown -= dt;
+      if (this.hopCooldown <= 0) {
+        this.hopCooldown = 0;
+        this.events.push('hop-ready');
+      }
+    }
+    if (this.boostMul > 1) {
+      this.boostT += dt;
+      if (this.boostT > BUMPER_HOLD) {
+        this.boostMul = approach(this.boostMul, 1, ((BUMPER_IMPULSE - 1) / 0.25) * dt);
+      }
+    }
+
+    // ---- Blink in progress ----
+    if (this.hopTimer > 0) {
+      this.hopTimer -= dt;
+      const t = clamp(1 - this.hopTimer / HOP_DASH_TIME, 0, 1);
+      this.pos.x = this.hopFrom.x + (this.hopTo.x - this.hopFrom.x) * t;
+      this.pos.y = this.hopFrom.y + (this.hopTo.y - this.hopFrom.y) * t;
+      if (this.hopTimer <= 0) {
+        this.hopTimer = 0;
+        this.coyote = 0;
+        this.events.push('land');
+        this.updateSurface(terrain);
+      }
+      return;
+    }
+
+    let surface = terrain.surfaceAt(this.pos.x, this.pos.y);
+    const onSnow = surface === TileType.Snow;
+
+    if (this.spawnHold) {
+      if (!input.intent) {
+        this.speed = 0;
+        this.surface = surface;
+        return;
+      }
+      this.spawnHold = false;
+    }
+
+    // ---- Hop request (buffered) ----
+    if (input.hop) {
+      this.hopBuffer = HOP_BUFFER;
+      this.hopBufferForward = input.hopFromForward;
+    } else if (this.hopBuffer > 0) {
+      this.hopBuffer -= dt;
+    }
+    if (this.hopBuffer > 0 && this.hopUnlocked && this.hopCooldown <= 0) {
+      const ignored = this.hopBufferForward && onSnow; // W/↑ walks on snow instead
+      if (!ignored) {
+        this.hopBuffer = 0;
+        this.startHop();
+        return;
+      }
+    }
+
+    // ---- Movement ----
+    const groundForParams = surface === TileType.Void ? this.lastGround : surface;
+    if (onSnow) {
+      this.cursed = false;
+      this.boostMul = 1;
+      let desired: number | null = null;
+      if (input.targetAngle !== null) desired = input.targetAngle;
+      else if (input.turnAxis !== 0 || input.forward) {
+        this.heading = wrapAngle(this.heading + input.turnAxis * ICE_TURN_RATE * dt);
+        if (input.forward) desired = this.heading;
+      }
+      if (desired !== null) {
+        this.turnIntensity = 0;
+        this.heading = this.velDir = desired;
+        this.speed = SNOW_SPEED;
+      } else {
+        this.speed = 0;
+        this.velDir = this.heading;
+        this.turnIntensity = 0;
+      }
+      this.slip = 0;
+    } else {
+      const nitro = groundForParams === TileType.NitroIce;
+      const turnRate = nitro ? NITRO_TURN_RATE : ICE_TURN_RATE;
+      const baseSpeed = (nitro ? NITRO_SPEED : ICE_SPEED) * this.boostMul;
+      this.cursed = groundForParams === TileType.CurseIce;
+      const inv = this.cursed ? -1 : 1;
+      const maxStep = turnRate * dt;
+      let turn = 0;
+      if (input.targetAngle !== null) {
+        turn = clamp(angleDiff(input.targetAngle, this.heading) * inv, -maxStep, maxStep);
+      } else if (input.turnAxis !== 0) {
+        turn = input.turnAxis * inv * maxStep;
+      }
+      this.heading = wrapAngle(this.heading + turn);
+      this.turnIntensity = Math.abs(turn) / maxStep;
+      // Velocity direction trails the facing: drift lag.
+      const k = 1 - Math.exp(-dt / DRIFT_LAG);
+      this.velDir = wrapAngle(this.velDir + angleDiff(this.heading, this.velDir) * k);
+      this.slip = angleDiff(this.heading, this.velDir);
+      if (this.speed <= 0.01) this.speed = SNOW_SPEED;
+      this.speed = approach(this.speed, baseSpeed, SPEED_ACCEL * dt);
+    }
+
+    this.pos.x += (Math.cos(this.velDir) * this.speed + this.carry.x) * dt;
+    this.pos.y += (Math.sin(this.velDir) * this.speed + this.carry.y) * dt;
+
+    const before = surface;
+    surface = this.updateSurface(terrain);
+    if (before === TileType.Snow && surface !== TileType.Snow && surface !== TileType.Void) {
+      this.events.push('leave-snow');
+    }
+
+    // ---- Edge / coyote ----
+    if (surface === TileType.Void) {
+      this.coyote += dt;
+      if (this.coyote > COYOTE_TIME) this.events.push('fall');
+    } else {
+      this.coyote = 0;
+    }
+  }
+
+  private updateSurface(terrain: Terrain): TileType {
+    const s = terrain.surfaceAt(this.pos.x, this.pos.y);
+    this.surface = s;
+    if (s !== TileType.Void) this.lastGround = s;
+    return s;
+  }
+
+  private startHop(): void {
+    this.hopCooldown = HOP_COOLDOWN;
+    this.hopTimer = HOP_DASH_TIME;
+    this.hopFrom = { ...this.pos };
+    this.hopTo = {
+      x: this.pos.x + Math.cos(this.heading) * HOP_DISTANCE,
+      y: this.pos.y + Math.sin(this.heading) * HOP_DISTANCE,
+    };
+    // A blink straightens the drift and keeps the current speed.
+    this.velDir = this.heading;
+    this.slip = 0;
+    this.coyote = 0;
+    if (this.speed <= 0.01) this.speed = this.lastGround === TileType.Snow ? 0 : ICE_SPEED;
+    this.events.push('hop');
+  }
+}
+
+/** Resolve a raw mouse world position into a target heading (with the deadzone). */
+export const mouseTargetAngle = (player: Vec2, mouseWorld: Vec2): number | null => {
+  const dx = mouseWorld.x - player.x;
+  const dy = mouseWorld.y - player.y;
+  if (dx * dx + dy * dy < MOUSE_DEADZONE * MOUSE_DEADZONE) return null;
+  return Math.atan2(dy, dx);
+};
