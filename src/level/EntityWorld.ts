@@ -1,0 +1,399 @@
+import { HITBOX_R, VISUAL_R } from '../config/constants';
+import { circleSegOverlap, pointInRect } from '../physics/Collision';
+import { PathMotion } from './PathMotion';
+import type { CheckpointDef, EntityConfig, LevelData, Vec2 } from './types';
+
+type Cfg<T extends EntityConfig['type']> = Extract<EntityConfig, { type: T }>;
+
+export interface SawRT {
+  cfg: Cfg<'saw'>;
+  motion: PathMotion;
+  pos: Vec2;
+}
+export type SpikePhase = 'idle' | 'telegraph' | 'active';
+export interface SpikeRT {
+  cfg: Cfg<'spike'>;
+  phase: SpikePhase;
+  /** 0..1 progress inside the current phase. */
+  progress: number;
+}
+export interface LaserRT {
+  cfg: Cfg<'laser'>;
+  angle: number;
+  /** Beam end points (world). */
+  ends: Vec2[];
+}
+export interface BumperRT {
+  cfg: Cfg<'bumper'>;
+  /** Seconds since the last hit (drives squash animation). */
+  hitT: number;
+}
+export interface RaftRT {
+  cfg: Cfg<'raft'>;
+  motion: PathMotion;
+  pos: Vec2;
+  vel: Vec2;
+}
+export interface CrystalRT {
+  cfg: Cfg<'crystal'>;
+  /** >0 while waiting to respawn. */
+  cooldown: number;
+}
+export interface KeyRT {
+  cfg: Cfg<'key'>;
+  taken: boolean;
+}
+export interface GateRT {
+  cfg: Cfg<'gate'>;
+  open: boolean;
+  /** 0 closed → 1 fully open (animation). */
+  openT: number;
+}
+export interface StarRT {
+  cfg: Cfg<'star'>;
+  taken: boolean;
+}
+export interface AvalancheRT {
+  cfg: Cfg<'avalanche'>;
+  state: 'idle' | 'armed' | 'running' | 'done';
+  /** Front-line centre. */
+  pos: Vec2;
+  armT: number;
+}
+
+export type InteractionEvent =
+  | { kind: 'death'; cause: 'saw' | 'spike' | 'laser' | 'gate' | 'avalanche' }
+  | { kind: 'bounce'; heading: number; pos: Vec2; at: Vec2 }
+  | { kind: 'crystal'; at: Vec2 }
+  | { kind: 'key'; id: string; at: Vec2 }
+  | { kind: 'star'; id: number; at: Vec2 };
+
+/** Seconds a freshly armed avalanche waits at the checkpoint before chasing. */
+export const AVALANCHE_GRACE = 1.5;
+const PICKUP_R = HITBOX_R + 0.38;
+const LASER_HALF_THICKNESS = 0.07;
+const LASER_HUB_R = 0.3;
+const GATE_HALF_THICKNESS = 0.12;
+
+/**
+ * Runtime state for every dynamic entity of a level. Motion is a pure function of the shared
+ * hazard clock so patterns are learnable. Key/star pickups are provisional until the next
+ * checkpoint commits them; a death reverts them.
+ */
+export class EntityWorld {
+  clock = 0;
+  readonly saws: SawRT[] = [];
+  readonly spikes: SpikeRT[] = [];
+  readonly lasers: LaserRT[] = [];
+  readonly bumpers: BumperRT[] = [];
+  readonly rafts: RaftRT[] = [];
+  readonly crystals: CrystalRT[] = [];
+  readonly keys: KeyRT[] = [];
+  readonly gates: GateRT[] = [];
+  readonly stars: StarRT[] = [];
+  readonly avalanches: AvalancheRT[] = [];
+  /** Whether respawning rewinds the hazard clock (levels with an avalanche). */
+  readonly rewindOnRespawn: boolean;
+
+  private committedKeys = new Set<string>();
+  private committedStars = new Set<number>();
+  private bumperLock = 0;
+
+  constructor(level: LevelData) {
+    for (const e of level.entities) {
+      switch (e.type) {
+        case 'saw':
+          this.saws.push({
+            cfg: e,
+            motion: new PathMotion(e.waypoints, e.speed, !!e.closedLoop, 0, e.phaseOffset ?? 0),
+            pos: { ...e.waypoints[0]! },
+          });
+          break;
+        case 'spike':
+          this.spikes.push({ cfg: e, phase: 'idle', progress: 0 });
+          break;
+        case 'laser':
+          this.lasers.push({ cfg: e, angle: e.initialAngle ?? 0, ends: [] });
+          break;
+        case 'bumper':
+          this.bumpers.push({ cfg: e, hitT: 1 });
+          break;
+        case 'raft':
+          this.rafts.push({
+            cfg: e,
+            motion: new PathMotion(e.waypoints, e.speed, false, e.pauseAtEnds ?? 0, e.phaseOffset ?? 0),
+            pos: { ...e.waypoints[0]! },
+            vel: { x: 0, y: 0 },
+          });
+          break;
+        case 'crystal':
+          this.crystals.push({ cfg: e, cooldown: 0 });
+          break;
+        case 'key':
+          this.keys.push({ cfg: e, taken: false });
+          break;
+        case 'gate':
+          this.gates.push({ cfg: e, open: false, openT: 0 });
+          break;
+        case 'star':
+          this.stars.push({ cfg: e, taken: false });
+          break;
+        case 'avalanche':
+          this.avalanches.push({ cfg: e, state: 'idle', pos: { ...e.startPos }, armT: 0 });
+          break;
+      }
+    }
+    this.rewindOnRespawn = this.avalanches.length > 0;
+    this.pose(0);
+  }
+
+  get starsTaken(): number {
+    return this.stars.reduce((n, s) => n + (s.taken ? 1 : 0), 0);
+  }
+
+  /** Advance the hazard clock and all time-driven entities. */
+  update(dt: number, playerMoving: boolean): void {
+    this.clock += dt;
+    this.pose(dt);
+    if (this.bumperLock > 0) this.bumperLock -= dt;
+    for (const b of this.bumpers) b.hitT += dt;
+    for (const c of this.crystals) if (c.cooldown > 0) c.cooldown = Math.max(0, c.cooldown - dt);
+    for (const g of this.gates) g.openT = Math.max(0, Math.min(1, g.openT + (g.open ? dt : -dt) * 4));
+    for (const a of this.avalanches) {
+      if (a.state === 'armed') {
+        a.armT += dt;
+        if (a.armT >= AVALANCHE_GRACE || playerMoving) a.state = 'running';
+      }
+      if (a.state === 'running') {
+        a.pos.x += a.cfg.direction.x * a.cfg.speed * dt;
+        a.pos.y += a.cfg.direction.y * a.cfg.speed * dt;
+      }
+    }
+  }
+
+  /** Recompute positions from the clock (dt only used for raft velocity). */
+  private pose(dt: number): void {
+    const t = this.clock;
+    for (const s of this.saws) s.motion.at(t, s.pos);
+    for (const r of this.rafts) {
+      const px = r.pos.x;
+      const py = r.pos.y;
+      r.motion.at(t, r.pos);
+      r.vel.x = dt > 0 ? (r.pos.x - px) / dt : 0;
+      r.vel.y = dt > 0 ? (r.pos.y - py) / dt : 0;
+    }
+    for (const sp of this.spikes) {
+      const c = sp.cfg;
+      let u = (t / c.cycleTime + (c.phaseOffset ?? 0)) % 1;
+      if (u < 0) u += 1;
+      const tt = u * c.cycleTime;
+      if (tt < c.telegraphTime) {
+        sp.phase = 'telegraph';
+        sp.progress = tt / c.telegraphTime;
+      } else if (tt < c.telegraphTime + c.activeDuration) {
+        sp.phase = 'active';
+        sp.progress = (tt - c.telegraphTime) / c.activeDuration;
+      } else {
+        sp.phase = 'idle';
+        const idle = c.cycleTime - c.telegraphTime - c.activeDuration;
+        sp.progress = idle > 0 ? (tt - c.telegraphTime - c.activeDuration) / idle : 1;
+      }
+    }
+    for (const l of this.lasers) {
+      const c = l.cfg;
+      l.angle = (c.initialAngle ?? 0) + c.angularSpeed * t;
+      const n = Math.max(1, Math.min(4, Math.round(c.arms)));
+      l.ends.length = n;
+      for (let i = 0; i < n; i++) {
+        const a = l.angle + (i * Math.PI * 2) / n;
+        l.ends[i] = { x: c.pivot.x + Math.cos(a) * c.length, y: c.pivot.y + Math.sin(a) * c.length };
+      }
+    }
+  }
+
+  /** The raft whose deck contains point p (topmost = last). */
+  raftAt(x: number, y: number): RaftRT | null {
+    for (let i = this.rafts.length - 1; i >= 0; i--) {
+      const r = this.rafts[i]!;
+      if (pointInRect({ x, y }, r.pos, r.cfg.size)) return r;
+    }
+    return null;
+  }
+
+  /**
+   * Resolve all contacts for the player this step. `prev` → `pos` is the swept movement,
+   * used so a fast hop cannot tunnel through a locked gate.
+   */
+  interact(pos: Vec2, prev: Vec2, heading: number, airborne: boolean, out: InteractionEvent[]): void {
+    // Pickups work in the air too (hop to grab a crystal).
+    for (const c of this.crystals) {
+      if (c.cooldown > 0) continue;
+      if (near(pos, c.cfg.pos, PICKUP_R)) {
+        c.cooldown = c.cfg.respawnTime ?? 3;
+        out.push({ kind: 'crystal', at: c.cfg.pos });
+      }
+    }
+    for (const k of this.keys) {
+      if (k.taken || !near(pos, k.cfg.pos, PICKUP_R)) continue;
+      k.taken = true;
+      for (const g of this.gates) if (g.cfg.keyId === k.cfg.id) g.open = true;
+      out.push({ kind: 'key', id: k.cfg.id, at: k.cfg.pos });
+    }
+    for (const s of this.stars) {
+      if (s.taken || !near(pos, s.cfg.pos, PICKUP_R)) continue;
+      s.taken = true;
+      out.push({ kind: 'star', id: s.cfg.id, at: s.cfg.pos });
+    }
+
+    // Locked gates are solid ice walls: lethal, even mid-hop (swept test).
+    for (const g of this.gates) {
+      if (g.open) continue;
+      if (
+        circleSegOverlap(pos, HITBOX_R, g.cfg.from, g.cfg.to, GATE_HALF_THICKNESS) ||
+        segmentsIntersect(prev, pos, g.cfg.from, g.cfg.to)
+      ) {
+        out.push({ kind: 'death', cause: 'gate' });
+        return;
+      }
+    }
+
+    // Avalanche walls catch you in the air too.
+    for (const a of this.avalanches) {
+      if (a.state !== 'running') continue;
+      const d = a.cfg.direction;
+      const rx = pos.x - a.pos.x;
+      const ry = pos.y - a.pos.y;
+      const along = rx * d.x + ry * d.y;
+      const lateral = Math.abs(-rx * d.y + ry * d.x);
+      if (along < HITBOX_R && lateral < a.cfg.width / 2) {
+        out.push({ kind: 'death', cause: 'avalanche' });
+        return;
+      }
+    }
+
+    if (airborne) return; // the blink passes over saws, spikes, beams and bumpers
+
+    for (const s of this.saws) {
+      if (near(pos, s.pos, HITBOX_R + s.cfg.radius)) {
+        out.push({ kind: 'death', cause: 'saw' });
+        return;
+      }
+    }
+    for (const sp of this.spikes) {
+      if (sp.phase === 'active' && near(pos, sp.cfg.pos, HITBOX_R + sp.cfg.radius)) {
+        out.push({ kind: 'death', cause: 'spike' });
+        return;
+      }
+    }
+    for (const l of this.lasers) {
+      if (near(pos, l.cfg.pivot, HITBOX_R + LASER_HUB_R)) {
+        out.push({ kind: 'death', cause: 'laser' });
+        return;
+      }
+      for (const e of l.ends) {
+        if (circleSegOverlap(pos, HITBOX_R, l.cfg.pivot, e, LASER_HALF_THICKNESS)) {
+          out.push({ kind: 'death', cause: 'laser' });
+          return;
+        }
+      }
+    }
+    if (this.bumperLock <= 0) {
+      for (const b of this.bumpers) {
+        const minD = VISUAL_R * 0.85 + b.cfg.radius;
+        if (!near(pos, b.cfg.pos, minD)) continue;
+        let nx = pos.x - b.cfg.pos.x;
+        let ny = pos.y - b.cfg.pos.y;
+        const d = Math.hypot(nx, ny) || 1e-6;
+        nx /= d;
+        ny /= d;
+        const vx = Math.cos(heading);
+        const vy = Math.sin(heading);
+        const dot = vx * nx + vy * ny;
+        const rx = dot < 0 ? vx - 2 * dot * nx : vx;
+        const ry = dot < 0 ? vy - 2 * dot * ny : vy;
+        b.hitT = 0;
+        this.bumperLock = 0.08;
+        out.push({
+          kind: 'bounce',
+          heading: Math.atan2(ry, rx),
+          pos: { x: b.cfg.pos.x + nx * (minD + 0.02), y: b.cfg.pos.y + ny * (minD + 0.02) },
+          at: { x: b.cfg.pos.x + nx * b.cfg.radius, y: b.cfg.pos.y + ny * b.cfg.radius },
+        });
+        break;
+      }
+    }
+  }
+
+  /** A checkpoint was reached: bank pickups, arm its avalanche, retire older ones. */
+  commitCheckpoint(cp: CheckpointDef): void {
+    for (const k of this.keys) if (k.taken) this.committedKeys.add(k.cfg.id);
+    for (const s of this.stars) if (s.taken) this.committedStars.add(s.cfg.id);
+    for (const a of this.avalanches) {
+      if (a.cfg.triggerCheckpointId === cp.id) {
+        a.state = 'armed';
+        a.armT = 0;
+        a.pos = { ...a.cfg.startPos };
+      } else if (a.state !== 'idle') {
+        a.state = 'done';
+      }
+    }
+  }
+
+  /** Respawn at `cp`: revert unbanked pickups, re-arm the segment's avalanche, refill crystals. */
+  resetToCheckpoint(cp: CheckpointDef): void {
+    if (this.rewindOnRespawn) this.clock = 0;
+    for (const k of this.keys) k.taken = this.committedKeys.has(k.cfg.id);
+    for (const g of this.gates) {
+      g.open = this.committedKeys.has(g.cfg.keyId);
+      g.openT = g.open ? 1 : 0;
+    }
+    for (const s of this.stars) s.taken = this.committedStars.has(s.cfg.id);
+    for (const c of this.crystals) c.cooldown = 0;
+    for (const b of this.bumpers) b.hitT = 1;
+    for (const a of this.avalanches) {
+      if (a.cfg.triggerCheckpointId === cp.id) {
+        a.state = 'armed';
+        a.armT = 0;
+        a.pos = { ...a.cfg.startPos };
+      } else if (a.state === 'armed' || a.state === 'running') {
+        a.state = 'done';
+      }
+    }
+    this.pose(0);
+  }
+
+  /** Full level restart. */
+  resetAll(spawn: CheckpointDef): void {
+    this.clock = 0;
+    this.committedKeys.clear();
+    this.committedStars.clear();
+    for (const a of this.avalanches) {
+      a.state = 'idle';
+      a.pos = { ...a.cfg.startPos };
+    }
+    this.resetToCheckpoint(spawn);
+  }
+}
+
+const near = (a: Vec2, b: Vec2, r: number): boolean => {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return dx * dx + dy * dy < r * r;
+};
+
+const cross = (ax: number, ay: number, bx: number, by: number): number => ax * by - ay * bx;
+
+/** Proper segment intersection test (p1p2 vs q1q2). */
+export const segmentsIntersect = (p1: Vec2, p2: Vec2, q1: Vec2, q2: Vec2): boolean => {
+  const rx = p2.x - p1.x;
+  const ry = p2.y - p1.y;
+  if (rx === 0 && ry === 0) return false;
+  const sx = q2.x - q1.x;
+  const sy = q2.y - q1.y;
+  const den = cross(rx, ry, sx, sy);
+  if (den === 0) return false;
+  const t = cross(q1.x - p1.x, q1.y - p1.y, sx, sy) / den;
+  const u = cross(q1.x - p1.x, q1.y - p1.y, rx, ry) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+};
+

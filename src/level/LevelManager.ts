@@ -1,4 +1,6 @@
+import { CRACK_DELAY, CRACK_RESTORE } from '../config/constants';
 import { gridTileAt, type Terrain } from '../physics/Collision';
+import { EntityWorld } from './EntityWorld';
 import { TileType, type CheckpointDef, type LevelData, type Vec2 } from './types';
 
 /** Radius (tiles) around a checkpoint centre that activates it. */
@@ -6,12 +8,21 @@ const CHECKPOINT_RADIUS = 1.6;
 
 export type SessionState = 'ready' | 'playing' | 'dying' | 'cleared';
 
+/** Runtime state of one cracked-ice tile. */
+export interface CrackState {
+  /** 'cracking' counts up to CRACK_DELAY, 'collapsed' counts up to CRACK_RESTORE. */
+  phase: 'cracking' | 'collapsed';
+  t: number;
+}
+
 /**
- * Runtime state of one level attempt: active checkpoint, timer, deaths (total and per
- * checkpoint, used later for the Frost Shield / skip offers) and the terrain query.
+ * Runtime state of one level attempt: route / active checkpoint, timer, deaths (total and per
+ * checkpoint, for the Frost Shield / skip offers), cracked-ice tiles, entities and the
+ * terrain query that the physics uses.
  */
 export class LevelManager implements Terrain {
   level!: LevelData;
+  world!: EntityWorld;
   state: SessionState = 'ready';
   activeCheckpoint!: CheckpointDef;
   /** Ordered list: spawn first, then checkpoints. */
@@ -21,10 +32,13 @@ export class LevelManager implements Terrain {
   deathsAtCheckpoint = 0;
   time = 0;
   timerRunning = false;
+  /** Cracked tiles that are not intact, keyed by y * width + x. */
+  readonly cracks = new Map<number, CrackState>();
 
   load(level: LevelData): void {
     this.level = level;
     this.route = [level.spawn, ...level.checkpoints];
+    this.world = new EntityWorld(level);
     this.restart();
   }
 
@@ -36,14 +50,44 @@ export class LevelManager implements Terrain {
     this.time = 0;
     this.timerRunning = false;
     this.state = 'ready';
+    this.cracks.clear();
+    this.world.resetAll(this.level.spawn);
   }
 
+  /** Effective ground: rafts float over anything, collapsed cracked ice is void. */
   surfaceAt(x: number, y: number): TileType {
-    return gridTileAt(this.level.grid, x, y);
+    if (this.world.rafts.length && this.world.raftAt(x, y)) return TileType.Ice;
+    const t = gridTileAt(this.level.grid, x, y);
+    if (t === TileType.CrackedIce) {
+      const c = this.cracks.get(Math.floor(y) * this.level.width + Math.floor(x));
+      if (c && c.phase === 'collapsed') return TileType.Void;
+    }
+    return t;
   }
 
-  tick(dt: number): void {
+  /** Advance timers, cracked tiles and entities. */
+  tick(dt: number, playerMoving: boolean): void {
     if (this.timerRunning) this.time += dt;
+    for (const [k, c] of this.cracks) {
+      c.t += dt;
+      if (c.phase === 'cracking' && c.t >= CRACK_DELAY) {
+        c.phase = 'collapsed';
+        c.t = 0;
+      } else if (c.phase === 'collapsed' && c.t >= CRACK_RESTORE) {
+        this.cracks.delete(k);
+      }
+    }
+    this.world.update(dt, playerMoving);
+  }
+
+  /** Player is standing on (x,y): start the collapse timer if it is intact cracked ice. */
+  touch(x: number, y: number): boolean {
+    if (this.world.raftAt(x, y)) return false;
+    if (gridTileAt(this.level.grid, x, y) !== TileType.CrackedIce) return false;
+    const k = Math.floor(y) * this.level.width + Math.floor(x);
+    if (this.cracks.has(k)) return false;
+    this.cracks.set(k, { phase: 'cracking', t: 0 });
+    return true;
   }
 
   /** Activate any later checkpoint the player stands near. Returns it when newly reached. */
@@ -54,18 +98,41 @@ export class LevelManager implements Terrain {
         this.routeIndex = i;
         this.activeCheckpoint = cp;
         this.deathsAtCheckpoint = 0;
+        this.world.commitCheckpoint(cp);
         return cp;
       }
     }
     return null;
   }
 
+  /** Index of the next checkpoint after the active one (for "skip"), or null. */
+  get nextCheckpoint(): CheckpointDef | null {
+    return this.route[this.routeIndex + 1] ?? null;
+  }
+
+  /** Jump the route forward one checkpoint (rewarded skip). */
+  skipCheckpoint(): CheckpointDef | null {
+    const next = this.nextCheckpoint;
+    if (!next) return null;
+    this.routeIndex++;
+    this.activeCheckpoint = next;
+    this.deathsAtCheckpoint = 0;
+    this.world.commitCheckpoint(next);
+    return next;
+  }
+
   isFinish(p: Vec2): boolean {
-    return this.surfaceAt(p.x, p.y) === TileType.Finish;
+    return gridTileAt(this.level.grid, p.x, p.y) === TileType.Finish;
   }
 
   registerDeath(): void {
     this.deaths++;
     this.deathsAtCheckpoint++;
+  }
+
+  /** Reset the current segment for a respawn. */
+  respawnReset(): void {
+    this.cracks.clear();
+    this.world.resetToCheckpoint(this.activeCheckpoint);
   }
 }

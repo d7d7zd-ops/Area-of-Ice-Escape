@@ -134,9 +134,10 @@ export class PlayerPhysics {
   bounce(newHeading: number, newPos: Vec2): void {
     this.pos = newPos;
     this.heading = this.velDir = wrapAngle(newHeading);
+    const base = Math.max(this.speed / Math.max(this.boostMul, 1), ICE_SPEED);
     this.boostT = 0;
     this.boostMul = BUMPER_IMPULSE;
-    if (this.speed < ICE_SPEED) this.speed = ICE_SPEED;
+    this.speed = base * BUMPER_IMPULSE;
     this.spawnHold = false;
   }
 

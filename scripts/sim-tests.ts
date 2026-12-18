@@ -1,0 +1,243 @@
+/**
+ * Headless mechanics tests: drives LevelManager + PlayerPhysics exactly like Game.update does
+ * (minus rendering) and asserts each terrain / entity behaves per spec.
+ */
+import { CRACK_DELAY, FIXED_DT, ICE_SPEED, NITRO_SPEED, HOP_COOLDOWN } from '../src/config/constants';
+import type { InteractionEvent } from '../src/level/EntityWorld';
+import { LevelManager } from '../src/level/LevelManager';
+import { validateLevel } from '../src/level/LevelValidator';
+import { GridBuilder } from '../src/level/levels/builder';
+import { TileType, type EntityConfig, type LevelData } from '../src/level/types';
+import { PlayerPhysics, type SteerInput } from '../src/physics/PlayerPhysics';
+
+let failures = 0;
+const check = (name: string, ok: boolean, info = ''): void => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info ? `  (${info})` : ''}`);
+  if (!ok) failures++;
+};
+
+/** A straight 6-wide lane y∈[7,13) of `tile`, snow spawn at x 2..5. */
+const lane = (tile: TileType, entities: EntityConfig[] = [], mod?: (b: GridBuilder) => void): LevelData => {
+  const b = new GridBuilder(80, 20);
+  b.rect(6, 7, 78, 12, tile);
+  b.rect(2, 7, 5, 12, TileType.Snow);
+  mod?.(b);
+  return {
+    id: 99, chapter: 1, name: 'T', theme: 'glacier', unlockHop: true, parTime: 99, silverMaxDeaths: 5,
+    width: 80, height: 20, grid: b.grid,
+    spawn: { id: 0, pos: { x: 4, y: 10 }, facing: 0 },
+    checkpoints: [], entities,
+  };
+};
+
+interface Sim {
+  lv: LevelManager;
+  p: PlayerPhysics;
+  deaths: string[];
+  events: InteractionEvent[];
+  run(sec: number, input?: Partial<SteerInput>): void;
+}
+
+const sim = (level: LevelData): Sim => {
+  const lv = new LevelManager();
+  lv.load(level);
+  const p = new PlayerPhysics();
+  p.reset(level.spawn);
+  p.hopUnlocked = level.unlockHop;
+  const s: Sim = {
+    lv, p, deaths: [], events: [],
+    run(sec, input = {}) {
+      const steps = Math.round(sec / FIXED_DT);
+      for (let i = 0; i < steps; i++) {
+        const inp: SteerInput = { targetAngle: 0, turnAxis: 0, forward: false, hop: false, hopFromForward: false, intent: true, ...input };
+        if (i > 0) inp.hop = false;
+        lv.tick(FIXED_DT, !p.spawnHold);
+        const raft = p.airborne ? null : lv.world.raftAt(p.pos.x, p.pos.y);
+        p.carry = { x: raft?.vel.x ?? 0, y: raft?.vel.y ?? 0 };
+        p.step(FIXED_DT, inp, lv);
+        if (p.events.includes('fall')) { s.deaths.push('fall'); return; }
+        if (!p.airborne) lv.touch(p.pos.x, p.pos.y);
+        const ev: InteractionEvent[] = [];
+        lv.world.interact(p.pos, p.prevPos, p.velDir, p.airborne, ev);
+        for (const e of ev) {
+          s.events.push(e);
+          if (e.kind === 'death') { s.deaths.push(e.cause); return; }
+          if (e.kind === 'bounce') p.bounce(e.heading, e.pos);
+          if (e.kind === 'crystal') p.refillHop();
+        }
+      }
+    },
+  };
+  return s;
+};
+
+// ---- Spawn hold ----
+{
+  const s = sim(lane(TileType.Ice));
+  s.run(0.5, { intent: false });
+  check('spawn hold: stands still without input', s.p.pos.x === 4 && s.p.speed === 0);
+}
+
+// ---- Ice speed & turn radius ----
+{
+  const s = sim(lane(TileType.Ice));
+  s.run(1.2);
+  check('ice: constant speed', Math.abs(s.p.speed - ICE_SPEED) < 1e-6, `v=${s.p.speed.toFixed(3)}`);
+  // Turn 180° with full lock and measure the lateral displacement ≈ 2R.
+  const y0 = s.p.pos.y;
+  s.run(Math.PI / 4.19, { targetAngle: Math.PI / 2 + 0.0001, turnAxis: 0 });
+  s.run(0.37, { targetAngle: Math.PI });
+  const dia = s.p.pos.y - y0;
+  check('ice: 180° turn diameter ≈ 2·Rmin (2.48) + drift', dia > 2.2 && dia < 3.4, `Δy=${dia.toFixed(2)}`);
+}
+
+// ---- Snow: zero inertia ----
+{
+  const s = sim(lane(TileType.Ice));
+  s.run(0.1, { targetAngle: Math.PI / 2 });
+  s.run(FIXED_DT, { targetAngle: null });
+  check('snow: stops instantly when input released', s.p.speed === 0);
+}
+
+// ---- Nitro ----
+{
+  const s = sim(lane(TileType.NitroIce));
+  s.run(1.5);
+  check('nitro: reaches 7.5 tiles/s', Math.abs(s.p.speed - NITRO_SPEED) < 1e-6, `v=${s.p.speed.toFixed(2)}`);
+}
+
+// ---- Curse ice inverts steering ----
+{
+  const s = sim(lane(TileType.CurseIce));
+  s.run(0.8);
+  const h0 = s.p.heading;
+  s.run(0.1, { targetAngle: Math.PI / 2 }); // ask to turn clockwise (down)
+  check('curse: steering is reversed', s.p.heading < h0 && s.p.cursed, `Δθ=${(s.p.heading - h0).toFixed(2)}`);
+}
+
+// ---- Cracked ice collapses after 0.35 s and drops a lingering skater ----
+{
+  const s = sim(lane(TileType.Ice, [], (b) => b.rect(8, 7, 70, 12, TileType.CrackedIce)));
+  s.run(1.5);
+  check('cracked: crossing at speed survives', s.deaths.length === 0 && s.lv.cracks.size > 0);
+  const k = [...s.lv.cracks.values()][0]!;
+  check('cracked: first tile collapsed after delay', k.phase === 'collapsed');
+  // Circle tightly in place → returns onto collapsed tiles → falls.
+  s.run(3, { targetAngle: null, turnAxis: 1 });
+  check('cracked: circling on thin ice falls', s.deaths[0] === 'fall');
+  void CRACK_DELAY;
+}
+
+// ---- Hop: distance, cooldown, crystal refill, coyote rescue ----
+{
+  const s = sim(lane(TileType.Ice, [{ type: 'crystal', pos: { x: 19, y: 10 } }], (b) => b.rect(14, 7, 15, 12, TileType.Void)));
+  // Ride to the edge (x=14) and hop while the centre is just over the void (coyote).
+  let t = 0;
+  while (s.p.pos.x < 14.05 && t < 5) { s.run(FIXED_DT); t += FIXED_DT; }
+  const x0 = s.p.pos.x;
+  s.run(FIXED_DT, { hop: true });
+  s.run(0.1);
+  check('hop: coyote rescue over the gap', s.deaths.length === 0, `from x=${x0.toFixed(2)}`);
+  check('hop: on cooldown after use', s.p.hopCooldown > 0 && s.p.hopCooldown <= HOP_COOLDOWN);
+  s.run(0.6);
+  check('crystal: refills the hop', s.p.hopCooldown === 0 && s.events.some((e) => e.kind === 'crystal'));
+}
+{
+  const s = sim(lane(TileType.Ice, [], (b) => b.rect(14, 7, 15, 12, TileType.Void)));
+  s.run(3);
+  check('void: no hop → fall', s.deaths[0] === 'fall');
+}
+
+// ---- Saw / spike / laser lethal, hop passes the saw ----
+{
+  const s = sim(lane(TileType.Ice, [{ type: 'saw', waypoints: [{ x: 12, y: 10 }, { x: 12, y: 10.01 }], speed: 1, radius: 0.45 }]));
+  s.run(3);
+  check('saw: lethal', s.deaths[0] === 'saw');
+  const h = sim(lane(TileType.Ice, [{ type: 'saw', waypoints: [{ x: 12, y: 10 }, { x: 12, y: 10.01 }], speed: 1, radius: 0.45 }]));
+  while (h.p.pos.x < 10.9) h.run(FIXED_DT);
+  h.run(FIXED_DT, { hop: true });
+  h.run(1);
+  check('saw: hopping over it survives', h.deaths.length === 0, `x=${h.p.pos.x.toFixed(1)}`);
+}
+{
+  // Contact window with x=12 is t≈1.45..1.76 s. Phase 0.3 shifts it to idle/telegraph → safe.
+  const s = sim(lane(TileType.Ice, [{ type: 'spike', pos: { x: 12, y: 10 }, radius: 0.55, cycleTime: 2.4, activeDuration: 0.7, telegraphTime: 0.8, phaseOffset: 0.3 }]));
+  s.run(2.5);
+  check('spike: passes during the idle window', s.deaths.length === 0);
+  const k = sim(lane(TileType.Ice, [{ type: 'spike', pos: { x: 12, y: 10 }, radius: 0.55, cycleTime: 2.4, activeDuration: 0.7, telegraphTime: 0.8 }]));
+  k.run(2.5);
+  check('spike: lethal while active', k.deaths[0] === 'spike');
+}
+{
+  const s = sim(lane(TileType.Ice, [{ type: 'laser', pivot: { x: 14, y: 13 }, length: 5, arms: 1, angularSpeed: 0, initialAngle: -Math.PI / 2 }]));
+  s.run(3);
+  check('laser: beam is lethal', s.deaths[0] === 'laser');
+}
+
+// ---- Bumper reflects with impulse ----
+{
+  const s = sim(lane(TileType.Ice, [{ type: 'bumper', pos: { x: 12, y: 10 }, radius: 0.48 }]));
+  for (let i = 0; i < 200 && !s.events.some((e) => e.kind === 'bounce'); i++) s.run(FIXED_DT);
+  const b = s.events.find((e) => e.kind === 'bounce');
+  check('bumper: head-on bounce reverses heading', !!b && Math.abs(Math.abs(s.p.heading) - Math.PI) < 0.3, `θ=${s.p.heading.toFixed(2)}`);
+  check('bumper: speed impulse ×1.15', s.p.speed > ICE_SPEED * 1.05, `v=${s.p.speed.toFixed(2)}`);
+}
+
+// ---- Key / gate ----
+{
+  const gate: EntityConfig = { type: 'gate', keyId: 'k', from: { x: 16, y: 7 }, to: { x: 16, y: 13 } };
+  const s = sim(lane(TileType.Ice, [gate, { type: 'key', id: 'k', pos: { x: 30, y: 10 } }]));
+  s.run(3);
+  check('gate: locked gate is lethal', s.deaths[0] === 'gate');
+  const o = sim(lane(TileType.Ice, [gate, { type: 'key', id: 'k', pos: { x: 10, y: 10 } }]));
+  o.run(3);
+  check('gate: key opens it', o.deaths.length === 0 && o.lv.world.gates[0]!.open);
+  // Death before a checkpoint reverts the key.
+  o.lv.respawnReset();
+  check('gate: respawn re-locks an unbanked key', !o.lv.world.gates[0]!.open);
+}
+
+// ---- Raft carries the skater ----
+{
+  const lvl = lane(TileType.Ice, [{ type: 'raft', size: { x: 6, y: 6 }, waypoints: [{ x: 40, y: 4 }, { x: 40, y: 16 }], speed: 2 }], (b) => b.rect(30, 0, 50, 19, TileType.Void));
+  const s = sim(lvl);
+  s.p.pos = { x: 40, y: 4 };
+  s.p.spawnHold = false;
+  s.p.speed = ICE_SPEED;
+  s.p.lastGround = TileType.Ice;
+  s.run(1.5, { targetAngle: null, turnAxis: 1 });
+  const ry = s.lv.world.rafts[0]!.pos.y;
+  check('raft: circling on the deck is safe', s.deaths.length === 0, s.deaths.join(','));
+  check('raft: rider is carried along', Math.abs(s.p.pos.y - ry) < 2.6 && ry > 6.5, `y=${s.p.pos.y.toFixed(2)} raftY=${ry.toFixed(2)}`);
+}
+
+// ---- Avalanche chases from its checkpoint ----
+{
+  const lvl = lane(TileType.Ice, [{ type: 'avalanche', startPos: { x: 1, y: 10 }, direction: { x: 1, y: 0 }, speed: 8, triggerCheckpointId: 0, width: 10 }]);
+  const s = sim(lvl);
+  s.run(0.2, { intent: false });
+  check('avalanche: armed and waiting during grace', s.lv.world.avalanches[0]!.state === 'armed');
+  s.run(3);
+  check('avalanche: a faster wall catches the skater', s.deaths[0] === 'avalanche');
+}
+
+// ---- Validator catches broken layouts ----
+{
+  const stars: EntityConfig[] = [0, 1, 2].map((id) => ({ type: 'star', id, pos: { x: 10 + id, y: 10 } }));
+  const finish = (b: GridBuilder): void => void b.rect(70, 7, 72, 12, TileType.Finish);
+  const ok = lane(TileType.Ice, stars, finish);
+  check('validator: clean lane passes', validateLevel(ok).length === 0, validateLevel(ok).map((i) => i.message).join('; '));
+  const narrow = lane(TileType.Ice, stars, (b) => { finish(b); b.rect(30, 7, 40, 12, TileType.Void); b.rect(30, 10, 40, 10, TileType.Ice); });
+  check('validator: 1-tile strip is rejected', validateLevel(narrow).some((i) => i.message.includes('no route')));
+  const gap = lane(TileType.Ice, stars, (b) => { finish(b); b.rect(30, 7, 32, 12, TileType.Void); });
+  check('validator: 3-tile gap is rejected', validateLevel(gap).some((i) => i.message.includes('no route')));
+  const gap2 = lane(TileType.Ice, stars, (b) => { finish(b); b.rect(30, 7, 31, 12, TileType.Void); });
+  check('validator: 2-tile gap passes with hop', validateLevel(gap2).length === 0);
+  const bad = lane(TileType.Ice, [{ type: 'gate', keyId: 'x', from: { x: 1, y: 1 }, to: { x: 2, y: 2 } }], finish);
+  bad.spawn = { id: 0, pos: { x: 10, y: 10 }, facing: 0 };
+  const msgs = validateLevel(bad).map((i) => i.message).join(' | ');
+  check('validator: missing stars / key / snow spawn reported', msgs.includes('3 stars') && msgs.includes('no key') && msgs.includes('not on Snow'));
+}
+
+console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');
+if (failures) process.exit(1);

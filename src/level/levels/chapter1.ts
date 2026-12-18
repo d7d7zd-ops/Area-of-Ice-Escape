@@ -65,7 +65,11 @@ const buildL1 = (): LevelData => {
       { id: 1, pos: { x: 60, y: 9 }, facing: 0 },
       { id: 2, pos: { x: 70, y: 25 }, facing: Math.PI / 2 },
     ],
-    entities: [],
+    entities: [
+      { type: 'star', id: 0, pos: { x: 22, y: 15 } },
+      { type: 'star', id: 1, pos: { x: 69.5, y: 17 } },
+      { type: 'star', id: 2, pos: { x: 45, y: 33.5 } },
+    ],
     guideCoins: [
       ...pointsAlong(l1Seg1, 1.7, 9, 3),
       ...pointsAlong(l1Seg2, 1.7, 3, 3),

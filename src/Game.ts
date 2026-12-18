@@ -3,11 +3,14 @@ import { Camera } from './engine/Camera';
 import { GameLoop } from './engine/GameLoop';
 import { InputManager } from './engine/InputManager';
 import { easeOutBack, lerp } from './engine/MathUtil';
+import type { InteractionEvent } from './level/EntityWorld';
 import { LevelManager } from './level/LevelManager';
 import { TileType, type LevelData } from './level/types';
 import { PlayerPhysics, mouseTargetAngle, type SteerInput } from './physics/PlayerPhysics';
 import { ParticleSystem } from './render/ParticleSystem';
 import { Renderer, formatTime, type FrameView } from './render/Renderer';
+
+export type DeathCause = 'fall' | 'saw' | 'spike' | 'laser' | 'gate' | 'avalanche';
 
 export interface GameOptions {
   capture: boolean;
@@ -39,6 +42,8 @@ export class Game {
   private fps = 60;
   private chipAcc = 0;
   private clearedT = 0;
+  private readonly contacts: InteractionEvent[] = [];
+  lastDeathCause: DeathCause = 'fall';
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -115,17 +120,19 @@ export class Game {
         this.pulling = true;
         this.camera.pullTo(lv.activeCheckpoint.pos, DEATH_RESPAWN_AT - DEATH_HITSTOP);
       }
+      lv.tick(dt, false);
       if (this.dyingT >= DEATH_RESPAWN_AT - DEATH_HITSTOP) {
         lv.state = 'playing';
+        lv.respawnReset();
         this.spawnAt();
       }
-      lv.tick(dt);
       this.input.sample(); // drop input during the death beat
       return;
     }
 
     if (lv.state === 'cleared') {
       this.clearedT += dt;
+      lv.tick(dt, false);
       this.input.sample();
       this.player.speed *= Math.exp(-4 * dt);
       this.player.prevPos = { ...this.player.pos };
@@ -138,20 +145,55 @@ export class Game {
 
     const steer = this.resolveInput();
     const p = this.player;
+    // Entities move first so rafts can carry the player by exactly their displacement.
+    lv.tick(dt, !p.spawnHold);
+    const raft = p.airborne ? null : lv.world.raftAt(p.pos.x, p.pos.y);
+    p.carry.x = raft ? raft.vel.x : 0;
+    p.carry.y = raft ? raft.vel.y : 0;
     p.step(dt, steer, lv);
 
-    if (lv.state === 'ready' && !p.spawnHold) {
+    if (!p.spawnHold && (lv.state === 'ready' || !lv.timerRunning)) {
       lv.state = 'playing';
       lv.timerRunning = true;
     }
-    lv.tick(dt);
 
     for (const ev of p.events) {
       if (ev === 'hop') {
         this.particles.puff(p.prevPos.x, p.prevPos.y, 8, 'rgba(200,250,255,0.9)', 1.2);
       } else if (ev === 'fall') {
-        this.kill();
+        this.kill('fall');
         return;
+      }
+    }
+
+    // Thin ice starts to give way under the skater.
+    if (!p.airborne && lv.touch(p.pos.x, p.pos.y)) {
+      this.particles.puff(p.pos.x, p.pos.y, 5, 'rgba(184,216,232,0.9)', 1.4);
+    }
+
+    // Entity contacts: hazards, bumpers, pickups.
+    this.contacts.length = 0;
+    lv.world.interact(p.pos, p.prevPos, p.velDir, p.airborne, this.contacts);
+    for (const ev of this.contacts) {
+      switch (ev.kind) {
+        case 'death':
+          this.kill(ev.cause);
+          return;
+        case 'bounce':
+          p.bounce(ev.heading, ev.pos);
+          this.camera.shake(0.08, 0.12);
+          this.particles.puff(ev.at.x, ev.at.y, 8, '#FFD400', 2.5);
+          break;
+        case 'crystal':
+          p.refillHop();
+          this.particles.puff(ev.at.x, ev.at.y, 12, '#FF5CF0', 3);
+          break;
+        case 'key':
+          this.particles.puff(ev.at.x, ev.at.y, 12, '#FFD400', 3);
+          break;
+        case 'star':
+          this.particles.burstShards(ev.at.x, ev.at.y, ['#FFD400', '#FFF3A0'], 10);
+          break;
       }
     }
 
@@ -209,7 +251,8 @@ export class Game {
   }
 
   /** Death: shatter, 70 ms hit-stop, shake, camera pull, respawn at 320 ms. */
-  kill(): void {
+  kill(cause: DeathCause): void {
+    this.lastDeathCause = cause;
     const lv = this.levels;
     if (lv.state === 'dying' || lv.state === 'cleared') return;
     const p = this.player;
@@ -254,6 +297,8 @@ export class Game {
 
     const view: FrameView = {
       level: lv.level,
+      world: lv.world,
+      cracks: lv.cracks,
       activeCheckpointId: lv.activeCheckpoint.id,
       player: {
         pos,
@@ -267,7 +312,7 @@ export class Game {
         slip: p.slip,
       },
       coinsTaken: this.coinsTaken,
-      hud: { level: lv.level.id, deaths: lv.deaths, time: lv.time, show: !capture },
+      hud: { level: lv.level.id, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, show: !capture },
       touch: {
         hopButton: touch && p.hopUnlocked ? this.input.hopButton : null,
         stick: touch ? this.input.stick : null,

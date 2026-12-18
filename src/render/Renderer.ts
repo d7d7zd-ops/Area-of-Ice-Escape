@@ -2,11 +2,17 @@ import { THEMES, TILE_COLORS, VISUAL_R, HITBOX_R, getDpr, type ThemePalette } fr
 import type { Camera } from '../engine/Camera';
 import type { HopButton } from '../engine/InputManager';
 import { TileType, type LevelData, type Vec2 } from '../level/types';
+import type { EntityWorld } from '../level/EntityWorld';
+import type { CrackState } from '../level/LevelManager';
+import { CRACK_DELAY, CRACK_RESTORE } from '../config/constants';
+import { EntityRenderer, drawCrackPattern } from './EntityRenderer';
 import type { ParticleSystem } from './ParticleSystem';
 
 /** Everything the renderer needs for one frame (interpolated already). */
 export interface FrameView {
   level: LevelData;
+  world: EntityWorld;
+  cracks: ReadonlyMap<number, CrackState>;
   activeCheckpointId: number;
   player: {
     pos: Vec2;
@@ -20,7 +26,7 @@ export interface FrameView {
     slip: number;
   };
   coinsTaken: ReadonlySet<number>;
-  hud: { level: number; deaths: number; time: number; show: boolean };
+  hud: { level: number; deaths: number; time: number; stars: number; show: boolean };
   touch: { hopButton: HopButton | null; stick: { origin: Vec2; pos: Vec2 } | null };
   overlay: { title: string; lines: string[] } | null;
   debug: { fps: number; text: string } | null;
@@ -44,7 +50,10 @@ export class Renderer {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Canvas 2D not supported');
     this.ctx = ctx;
+    this.ents = new EntityRenderer(ctx);
   }
+
+  private readonly ents: EntityRenderer;
 
   resize(w: number, h: number): void {
     this.dpr = getDpr();
@@ -66,11 +75,14 @@ export class Renderer {
     // World transform: 1 unit = 1 tile.
     const s = cam.scale;
     ctx.setTransform(this.dpr * s, 0, 0, this.dpr * s, -cam.left * s * this.dpr, -cam.top * s * this.dpr);
-    this.drawTiles(cam, view.level, pal);
+    this.drawTiles(cam, view, pal);
+    this.ents.drawGround(view.world, pal);
     this.drawCoins(view);
     this.drawCheckpoints(view);
+    this.ents.drawUpright(view.world, pal, view.time);
     this.drawParticles(particles);
     this.drawPlayer(view);
+    this.ents.drawAvalanches(view.world, view.time);
 
     // Screen-space UI.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -86,49 +98,89 @@ export class Renderer {
     }
   }
 
-  private drawTiles(cam: Camera, level: LevelData, pal: ThemePalette): void {
+  private drawTiles(cam: Camera, view: FrameView, pal: ThemePalette): void {
     const ctx = this.ctx;
+    const level = view.level;
     const x0 = Math.max(0, Math.floor(cam.left) - 1);
     const y0 = Math.max(0, Math.floor(cam.top) - 1);
     const x1 = Math.min(level.width - 1, Math.ceil(cam.left + cam.viewW / cam.scale) + 1);
     const y1 = Math.min(level.height - 1, Math.ceil(cam.top + cam.viewH / cam.scale) + 1);
     const g = level.grid;
+    const W = level.width;
+    const cracks = view.cracks;
+    const solid = (x: number, y: number): boolean => {
+      const t = g[y]?.[x];
+      if (t === undefined || t === TileType.Void) return false;
+      if (t === TileType.CrackedIce) return cracks.get(y * W + x)?.phase !== 'collapsed';
+      return true;
+    };
 
     // Pass 1: side walls where the tile below is void (floating slab depth).
     for (let y = y0; y <= y1; y++) {
       const row = g[y]!;
-      const below = g[y + 1];
       for (let x = x0; x <= x1; x++) {
-        const t = row[x]!;
-        if (t === TileType.Void) continue;
-        if (below && below[x] !== TileType.Void) continue;
-        ctx.fillStyle = t === TileType.Snow ? TILE_COLORS.snowSide : pal.iceSide;
+        if (!solid(x, y) || solid(x, y + 1)) continue;
+        ctx.fillStyle = row[x] === TileType.Snow ? TILE_COLORS.snowSide : pal.iceSide;
         ctx.fillRect(x, y + 1, 1.001, SLAB_DEPTH);
       }
     }
     // Pass 2: top faces.
+    const t = view.time;
     for (let y = y0; y <= y1; y++) {
       const row = g[y]!;
       for (let x = x0; x <= x1; x++) {
-        const t = row[x]!;
-        if (t === TileType.Void) continue;
-        ctx.fillStyle = this.topColor(t, pal, x, y);
+        const tt = row[x]!;
+        if (tt === TileType.Void) continue;
+        if (tt === TileType.CrackedIce) {
+          const c = cracks.get(y * W + x);
+          if (c?.phase === 'collapsed') {
+            // Faint ghost outline while it reforms.
+            const k = c.t / CRACK_RESTORE;
+            if (k > 0.7) {
+              ctx.fillStyle = `rgba(184,216,232,${(k - 0.7) * 1.2})`;
+              ctx.fillRect(x + 0.05, y + 0.05, 0.9, 0.9);
+            }
+            continue;
+          }
+          const sev = c ? c.t / CRACK_DELAY : 0;
+          const jx = c ? (Math.random() - 0.5) * 0.12 * sev : 0;
+          const jy = c ? (Math.random() - 0.5) * 0.12 * sev : 0;
+          ctx.fillStyle = c ? shade(TILE_COLORS.cracked, -0.25 * sev) : TILE_COLORS.cracked;
+          ctx.fillRect(x + jx, y + jy, 1.001, 1.001);
+          drawCrackPattern(ctx, x + jx, y + jy, sev);
+          continue;
+        }
+        ctx.fillStyle = this.topColor(tt, pal, x, y);
         ctx.fillRect(x, y, 1.001, 1.001);
-        if (t === TileType.Finish && (x + y) % 2 === 0) {
+        if (tt === TileType.Finish && (x + y) % 2 === 0) {
           ctx.fillStyle = TILE_COLORS.finishB;
           ctx.fillRect(x, y, 0.5, 0.5);
           ctx.fillRect(x + 0.5, y + 0.5, 0.5, 0.5);
+        } else if (tt === TileType.NitroIce) {
+          // Scrolling chevrons.
+          const off = (t * 2.5) % 1;
+          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+          ctx.lineWidth = 0.07;
+          ctx.beginPath();
+          const cx = x + off;
+          ctx.moveTo(cx - 0.15, y + 0.3);
+          ctx.lineTo(cx + 0.1, y + 0.5);
+          ctx.lineTo(cx - 0.15, y + 0.7);
+          ctx.stroke();
+        } else if (tt === TileType.CurseIce) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+          ctx.lineWidth = 0.06;
+          ctx.beginPath();
+          ctx.arc(x + 0.5, y + 0.5, 0.28, t * 1.5, t * 1.5 + Math.PI * 1.3);
+          ctx.stroke();
         }
       }
     }
     // Pass 3: crisp top-edge highlights where the tile above is void.
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
     for (let y = y0; y <= y1; y++) {
-      const row = g[y]!;
-      const above = g[y - 1];
       for (let x = x0; x <= x1; x++) {
-        if (row[x] === TileType.Void) continue;
-        if (!above || above[x] === TileType.Void) ctx.fillRect(x, y, 1.001, 0.06);
+        if (solid(x, y) && !solid(x, y - 1)) ctx.fillRect(x, y, 1.001, 0.06);
       }
     }
   }
@@ -298,7 +350,8 @@ export class Renderer {
     let x = pad;
     x = badge(x, `LVL ${String(view.hud.level).padStart(2, '0')}`, 'rgba(0,0,0,0.45)');
     x = badge(x, `DEATHS: ${view.hud.deaths}`, 'rgba(255,46,99,0.85)');
-    badge(x, formatTime(view.hud.time), 'rgba(0,0,0,0.45)');
+    x = badge(x, formatTime(view.hud.time), 'rgba(0,0,0,0.45)');
+    if (view.world.stars.length) badge(x, `★ ${view.hud.stars}/${view.world.stars.length}`, 'rgba(0,0,0,0.45)');
   }
 
   private drawTouch(view: FrameView): void {
