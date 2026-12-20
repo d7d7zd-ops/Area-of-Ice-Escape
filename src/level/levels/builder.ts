@@ -27,6 +27,16 @@ export class GridBuilder {
     return this;
   }
 
+  /** Paint every tile whose centre lies inside the circle. */
+  disk(cx: number, cy: number, r: number, t: TileType, only?: TileType): this {
+    for (let y = Math.floor(cy - r) - 1; y <= Math.ceil(cy + r) + 1; y++)
+      for (let x = Math.floor(cx - r) - 1; x <= Math.ceil(cx + r) + 1; x++) {
+        if (only !== undefined && this.grid[y]?.[x] !== only) continue;
+        if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r) this.set(x, y, t);
+      }
+    return this;
+  }
+
   /**
    * Paint every tile whose centre lies within `width/2` of a smooth curve through `points`.
    * `only` restricts painting to tiles currently of that type (e.g. paint over Void only).

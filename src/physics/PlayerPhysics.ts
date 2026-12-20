@@ -162,6 +162,14 @@ export class PlayerPhysics {
       }
     }
 
+    // ---- Hop request (buffered, also while mid-blink so chains can be queued) ----
+    if (input.hop) {
+      this.hopBuffer = HOP_BUFFER;
+      this.hopBufferForward = input.hopFromForward;
+    } else if (this.hopBuffer > 0) {
+      this.hopBuffer -= dt;
+    }
+
     // ---- Blink in progress ----
     if (this.hopTimer > 0) {
       this.hopTimer -= dt;
@@ -189,13 +197,6 @@ export class PlayerPhysics {
       this.spawnHold = false;
     }
 
-    // ---- Hop request (buffered) ----
-    if (input.hop) {
-      this.hopBuffer = HOP_BUFFER;
-      this.hopBufferForward = input.hopFromForward;
-    } else if (this.hopBuffer > 0) {
-      this.hopBuffer -= dt;
-    }
     if (this.hopBuffer > 0 && this.hopUnlocked && this.hopCooldown <= 0) {
       const ignored = this.hopBufferForward && onSnow; // W/↑ walks on snow instead
       if (!ignored) {

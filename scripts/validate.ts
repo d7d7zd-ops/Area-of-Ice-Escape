@@ -1,8 +1,9 @@
 import { reportLevels, validateLevel } from '../src/level/LevelValidator';
-import { chapter1 } from '../src/level/levels/chapter1';
+import { campaign } from '../src/level/levels';
 import { testLab } from '../src/level/levels/testlab';
+import { generateDaily } from '../src/level/DailyGenerator';
 
-const levels = [...chapter1, testLab];
+const levels = [...campaign, testLab, generateDaily().level];
 const t0 = performance.now();
 const errors = reportLevels(levels, (m) => console.log(m));
 for (const lv of levels) {

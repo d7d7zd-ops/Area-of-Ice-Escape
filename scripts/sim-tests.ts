@@ -3,9 +3,12 @@
  * (minus rendering) and asserts each terrain / entity behaves per spec.
  */
 import { CRACK_DELAY, FIXED_DT, ICE_SPEED, NITRO_SPEED, HOP_COOLDOWN } from '../src/config/constants';
-import type { InteractionEvent } from '../src/level/EntityWorld';
+import { simStep, type SimEvent } from '../src/engine/SimCore';
 import { LevelManager } from '../src/level/LevelManager';
 import { validateLevel } from '../src/level/LevelValidator';
+import { GhostRecorder, ghostCodec } from '../src/level/GhostRecorder';
+import { generateDaily, utcDateKey } from '../src/level/DailyGenerator';
+import { solveLevel } from '../src/level/Bot';
 import { GridBuilder } from '../src/level/levels/builder';
 import { TileType, type EntityConfig, type LevelData } from '../src/level/types';
 import { PlayerPhysics, type SteerInput } from '../src/physics/PlayerPhysics';
@@ -34,7 +37,7 @@ interface Sim {
   lv: LevelManager;
   p: PlayerPhysics;
   deaths: string[];
-  events: InteractionEvent[];
+  events: SimEvent[];
   run(sec: number, input?: Partial<SteerInput>): void;
 }
 
@@ -44,6 +47,7 @@ const sim = (level: LevelData): Sim => {
   const p = new PlayerPhysics();
   p.reset(level.spawn);
   p.hopUnlocked = level.unlockHop;
+  const out: SimEvent[] = [];
   const s: Sim = {
     lv, p, deaths: [], events: [],
     run(sec, input = {}) {
@@ -51,19 +55,10 @@ const sim = (level: LevelData): Sim => {
       for (let i = 0; i < steps; i++) {
         const inp: SteerInput = { targetAngle: 0, turnAxis: 0, forward: false, hop: false, hopFromForward: false, intent: true, ...input };
         if (i > 0) inp.hop = false;
-        lv.tick(FIXED_DT, !p.spawnHold);
-        const raft = p.airborne ? null : lv.world.raftAt(p.pos.x, p.pos.y);
-        p.carry = { x: raft?.vel.x ?? 0, y: raft?.vel.y ?? 0 };
-        p.step(FIXED_DT, inp, lv);
-        if (p.events.includes('fall')) { s.deaths.push('fall'); return; }
-        if (!p.airborne) lv.touch(p.pos.x, p.pos.y);
-        const ev: InteractionEvent[] = [];
-        lv.world.interact(p.pos, p.prevPos, p.velDir, p.airborne, ev);
-        for (const e of ev) {
+        simStep(lv, p, inp, FIXED_DT, out);
+        for (const e of out) {
           s.events.push(e);
-          if (e.kind === 'death') { s.deaths.push(e.cause); return; }
-          if (e.kind === 'bounce') p.bounce(e.heading, e.pos);
-          if (e.kind === 'crystal') p.refillHop();
+          if (e.kind === 'death') { s.deaths.push(e.cause); lv.state = 'playing'; return; }
         }
       }
     },
@@ -237,6 +232,39 @@ const sim = (level: LevelData): Sim => {
   bad.spawn = { id: 0, pos: { x: 10, y: 10 }, facing: 0 };
   const msgs = validateLevel(bad).map((i) => i.message).join(' | ');
   check('validator: missing stars / key / snow spawn reported', msgs.includes('3 stars') && msgs.includes('no key') && msgs.includes('not on Snow'));
+}
+
+// ---- Ghost codec & recorder ----
+{
+  const frames = [{ x: 4, y: 8, a: 0 }, { x: 4.26, y: 8.01, a: 0.05 }, { x: 4.52, y: 8.4, a: NaN }, { x: 12.34, y: 5.67, a: -3.1 }];
+  const back = ghostCodec.decode(ghostCodec.encode(frames));
+  const same = back.length === frames.length && back.every((f, i) => Math.abs(f.x - frames[i]!.x) < 0.006 && Math.abs(f.y - frames[i]!.y) < 0.006 && (Number.isNaN(frames[i]!.a) ? Number.isNaN(f.a) : Math.abs(f.a - frames[i]!.a) < 0.006));
+  check('ghost: encode/decode round-trip (incl. hidden frames)', same);
+  const g = new GhostRecorder('test');
+  for (let i = 0; i < 60; i++) g.record(i * 0.1, 5, 0, true);
+  check('ghost: first run is a PB', g.finish(1.0) && g.bestTime === 1.0);
+  check('ghost: slower run is not a PB', !g.finish(1.5));
+  const mid = g.sample(0.5);
+  check('ghost: 20 Hz playback interpolates', !!mid && Math.abs(mid.x - 3.0) < 0.11, `x=${mid?.x}`);
+  const g2 = new GhostRecorder('test');
+  check('ghost: persisted best reloads (memory fallback without localStorage)', g2.bestTime === 1.0 && g2.hasGhost);
+}
+
+// ---- Daily Drift: deterministic per UTC date, validated and solvable ----
+{
+  const a = generateDaily('2026-12-20');
+  const b = generateDaily('2026-12-20');
+  const c2 = generateDaily('2026-12-21');
+  check('daily: same date → identical level', JSON.stringify(a.level) === JSON.stringify(b.level) && a.modifier === b.modifier);
+  check('daily: different date → different level', JSON.stringify(a.level.grid) !== JSON.stringify(c2.level.grid) || a.modifier !== c2.modifier);
+  let ok = 0;
+  for (let i = 0; i < 30; i++) {
+    const d = generateDaily(new Date(Date.UTC(2027, 0, 1) + i * 86400000).toISOString().slice(0, 10));
+    const errs = validateLevel(d.level).filter((x) => x.severity === 'error').length;
+    if (!errs && solveLevel(d.level, d.route, 6, d.timeScale).ok) ok++;
+  }
+  check('daily: 30 consecutive days validate and solve', ok === 30, `${ok}/30`);
+  check('daily: utc key format', /^\d{4}-\d{2}-\d{2}$/.test(utcDateKey()));
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');

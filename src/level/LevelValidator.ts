@@ -117,6 +117,33 @@ export const validateLevel = (level: LevelData): ValidationIssue[] => {
     }
   });
 
+  // ---- Pickups must sit on (or within a blink of) the floor ----
+  const floorNear = (p: Vec2, r: number): boolean => {
+    for (let y = Math.floor(p.y - r); y <= Math.floor(p.y + r); y++)
+      for (let x = Math.floor(p.x - r); x <= Math.floor(p.x + r); x++) {
+        if (tile(x, y) === TileType.Void) continue;
+        const dx = Math.max(x - p.x, 0, p.x - (x + 1));
+        const dy = Math.max(y - p.y, 0, p.y - (y + 1));
+        if (Math.hypot(dx, dy) <= r) return true;
+      }
+    return false;
+  };
+  const onRaftPath = (p: Vec2): boolean =>
+    level.entities.some((e) => e.type === 'raft' && e.waypoints.some((a, i) => {
+      const b = e.waypoints[Math.min(i + 1, e.waypoints.length - 1)]!;
+      const minX = Math.min(a.x, b.x) - e.size.x / 2 - 1.6;
+      const maxX = Math.max(a.x, b.x) + e.size.x / 2 + 1.6;
+      const minY = Math.min(a.y, b.y) - e.size.y / 2 - 1.6;
+      const maxY = Math.max(a.y, b.y) + e.size.y / 2 + 1.6;
+      return p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY;
+    }));
+  for (const e of level.entities) {
+    if (e.type !== 'star' && e.type !== 'key') continue;
+    const reach = level.unlockHop ? 1.6 : 0.6;
+    const nearCrystal = level.unlockHop && level.entities.some((c) => c.type === 'crystal' && Math.hypot(c.pos.x - e.pos.x, c.pos.y - e.pos.y) <= 2.2);
+    if (!floorNear(e.pos, reach) && !onRaftPath(e.pos) && !nearCrystal) warn(`${e.type} at (${e.pos.x}, ${e.pos.y}) is out of reach of any floor`);
+  }
+
   // ---- Traversal ----
   if (issues.some((i) => i.severity === 'error')) return issues;
   const nav = buildNav(level);
@@ -230,15 +257,35 @@ const buildNav = (level: LevelData) => {
     return sy * SW + sx;
   };
 
+  // Crystals refill the hop mid-air: a blink that sweeps through one may land over the void and
+  // chain straight into another blink (modelled as "air" nodes n..2n-1).
+  const crystals = level.unlockHop
+    ? level.entities.flatMap((e) => (e.type === 'crystal' ? [e.pos] : []))
+    : [];
+  const PICK = 0.6;
+  const sweepsCrystal = (ax: number, ay: number, bx: number, by: number): boolean => {
+    for (const c of crystals) {
+      const abx = bx - ax;
+      const aby = by - ay;
+      const l = abx * abx + aby * aby;
+      let t = l > 0 ? ((c.x - ax) * abx + (c.y - ay) * aby) / l : 0;
+      t = Math.max(0, Math.min(1, t));
+      if (Math.hypot(ax + abx * t - c.x, ay + aby * t - c.y) <= PICK) return true;
+    }
+    return false;
+  };
+
   const dijkstra = (src: number): Float64Array => {
-    const dist = new Float64Array(n).fill(Infinity);
+    const dist = new Float64Array(n * 2).fill(Infinity);
     if (!passable(src)) return dist;
     dist[src] = 0;
     const heap = new MinHeap();
     heap.push(src, 0);
     while (heap.size) {
-      const [i, d] = heap.pop();
-      if (d > dist[i]!) continue;
+      const [node, d] = heap.pop();
+      if (d > dist[node]!) continue;
+      const air = node >= n;
+      const i = air ? node - n : node;
       const sx = i % SW;
       const sy = (i - sx) / SW;
       const relax = (j: number, cost: number): void => {
@@ -248,20 +295,25 @@ const buildNav = (level: LevelData) => {
           heap.push(j, nd);
         }
       };
-      for (const [dx, dy, c] of steps8) {
-        const nx = sx + dx;
-        const ny = sy + dy;
-        if (nx < 0 || ny < 0 || nx >= SW || ny >= SH) continue;
-        const j = ny * SW + nx;
-        if (passable(j)) relax(j, c);
+      if (!air) {
+        for (const [dx, dy, c] of steps8) {
+          const nx = sx + dx;
+          const ny = sy + dy;
+          if (nx < 0 || ny < 0 || nx >= SW || ny >= SH) continue;
+          const j = ny * SW + nx;
+          if (passable(j)) relax(j, c);
+        }
       }
-      if (hops.length && clear[i]! < 1) {
+      if (hops.length && (air || clear[i]! < 1)) {
+        const ax = (sx + 0.5) / RES;
+        const ay = (sy + 0.5) / RES;
         for (const [dx, dy, c] of hops) {
           const nx = sx + dx;
           const ny = sy + dy;
           if (nx < 0 || ny < 0 || nx >= SW || ny >= SH) continue;
           const j = ny * SW + nx;
           if (passable(j)) relax(j, c);
+          else if (crystals.length && sweepsCrystal(ax, ay, (nx + 0.5) / RES, (ny + 0.5) / RES)) relax(j + n, c);
         }
       }
     }

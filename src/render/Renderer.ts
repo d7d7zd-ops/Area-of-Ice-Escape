@@ -26,6 +26,8 @@ export interface FrameView {
     slip: number;
   };
   coinsTaken: ReadonlySet<number>;
+  /** Personal-best ghost pose, if any. */
+  ghost: { x: number; y: number; heading: number } | null;
   hud: { level: number; deaths: number; time: number; stars: number; show: boolean };
   touch: { hopButton: HopButton | null; stick: { origin: Vec2; pos: Vec2 } | null };
   overlay: { title: string; lines: string[] } | null;
@@ -81,6 +83,7 @@ export class Renderer {
     this.drawCheckpoints(view);
     this.ents.drawUpright(view.world, pal, view.time);
     this.drawParticles(particles);
+    this.drawGhost(view);
     this.drawPlayer(view);
     this.ents.drawAvalanches(view.world, view.time);
 
@@ -268,6 +271,27 @@ export class Renderer {
       }
     });
     ctx.globalAlpha = 1;
+  }
+
+  /** Translucent glowing cube replaying the personal best. */
+  private drawGhost(view: FrameView): void {
+    const g = view.ghost;
+    if (!g) return;
+    const ctx = this.ctx;
+    const sz = VISUAL_R * 1.55;
+    ctx.save();
+    ctx.globalAlpha = 0.38;
+    ctx.translate(g.x, g.y - 0.12);
+    ctx.rotate(g.heading);
+    ctx.shadowColor = '#7DF9FF';
+    ctx.shadowBlur = 12;
+    roundRect(ctx, -sz / 2, -sz / 2, sz, sz, sz * 0.25);
+    ctx.fillStyle = '#B8FBFF';
+    ctx.fill();
+    ctx.lineWidth = 0.05;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawPlayer(view: FrameView): void {

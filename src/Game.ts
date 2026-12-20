@@ -1,16 +1,25 @@
-import { DEATH_HITSTOP, DEATH_RESPAWN_AT, SPAWN_POP_TIME, THEMES } from './config/constants';
+import { DEATH_HITSTOP, DEATH_RESPAWN_AT, FIXED_DT, SPAWN_POP_TIME, THEMES } from './config/constants';
 import { Camera } from './engine/Camera';
 import { GameLoop } from './engine/GameLoop';
 import { InputManager } from './engine/InputManager';
 import { easeOutBack, lerp } from './engine/MathUtil';
-import type { InteractionEvent } from './level/EntityWorld';
+import { simStep, type DeathCause, type SimEvent } from './engine/SimCore';
+import { Bot, type BotRoute } from './level/Bot';
+import { GhostRecorder } from './level/GhostRecorder';
 import { LevelManager } from './level/LevelManager';
 import { TileType, type LevelData } from './level/types';
 import { PlayerPhysics, mouseTargetAngle, type SteerInput } from './physics/PlayerPhysics';
 import { ParticleSystem } from './render/ParticleSystem';
 import { Renderer, formatTime, type FrameView } from './render/Renderer';
 
-export type DeathCause = 'fall' | 'saw' | 'spike' | 'laser' | 'gate' | 'avalanche';
+export type { DeathCause };
+
+export interface LoadOptions {
+  /** Simulation speed multiplier (daily "1.2x Speed"). */
+  timeScale?: number;
+  /** Ghost / best-time storage key (default `L<id>`). */
+  ghostKey?: string;
+}
 
 export interface GameOptions {
   capture: boolean;
@@ -42,8 +51,14 @@ export class Game {
   private fps = 60;
   private chipAcc = 0;
   private clearedT = 0;
-  private readonly contacts: InteractionEvent[] = [];
+  private readonly events: SimEvent[] = [];
   lastDeathCause: DeathCause = 'fall';
+  private ghost = new GhostRecorder('none');
+  /** Scripted driver (title-screen demo / automated playtests); null = human input. */
+  private autopilot: { route: BotRoute; waits: number[]; bot: Bot } | null = null;
+  private newBest = false;
+  /** Called when the player asks for the next level from the clear screen. */
+  onNext: (() => void) | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -53,7 +68,7 @@ export class Game {
     this.input = new InputManager(canvas);
     this.input.onMetaKey = (k) => this.onMeta(k);
     canvas.addEventListener('pointerdown', () => {
-      if (this.levels.state === 'cleared' && this.clearedT > 0.6) this.restartLevel();
+      if (this.levels.state === 'cleared' && this.clearedT > 0.6) this.advance();
     });
     this.loop = new GameLoop({
       update: (dt) => this.update(dt),
@@ -61,8 +76,8 @@ export class Game {
     });
   }
 
-  start(level: LevelData): void {
-    this.loadLevel(level);
+  start(level: LevelData, opts: LoadOptions = {}): void {
+    this.loadLevel(level, opts);
     this.loop.start();
   }
 
@@ -72,15 +87,20 @@ export class Game {
     this.input.setViewport(w, h);
   }
 
-  loadLevel(level: LevelData): void {
+  loadLevel(level: LevelData, opts: LoadOptions = {}): void {
     this.levels.load(level);
+    this.loop.timeScale = opts.timeScale ?? 1;
+    this.ghost.load(opts.ghostKey ?? `L${level.id}`);
     this.player.hopUnlocked = level.unlockHop || this.opts.forceHop;
     this.input.hopEnabled = this.player.hopUnlocked;
     this.restartLevel();
   }
 
   restartLevel(): void {
+    if (this.autopilot) this.autopilot.bot = new Bot(this.autopilot.route, this.autopilot.waits);
     this.levels.restart();
+    this.ghost.reset();
+    this.newBest = false;
     this.coinsTaken.clear();
     this.particles.clear();
     this.spawnAt();
@@ -102,8 +122,14 @@ export class Game {
       this.restartLevel();
     } else if (k === 'confirm') {
       if (this.loop.paused) this.loop.paused = false;
-      else if (this.levels.state === 'cleared') this.restartLevel();
+      else if (this.levels.state === 'cleared') this.advance();
     }
+  }
+
+  /** From the clear screen: next level when available, otherwise replay. */
+  private advance(): void {
+    if (this.onNext) this.onNext();
+    else this.restartLevel();
   }
 
   // ------------------------------------------------------------------ simulation
@@ -115,6 +141,7 @@ export class Game {
 
     if (lv.state === 'dying') {
       this.dyingT += dt;
+      if (lv.timerRunning) this.ghost.record(this.player.pos.x, this.player.pos.y, 0, false);
       if (!this.pulling) {
         // Hit-stop has elapsed (the loop froze the sim); pull the camera home.
         this.pulling = true;
@@ -145,47 +172,24 @@ export class Game {
 
     const steer = this.resolveInput();
     const p = this.player;
-    // Entities move first so rafts can carry the player by exactly their displacement.
-    lv.tick(dt, !p.spawnHold);
-    const raft = p.airborne ? null : lv.world.raftAt(p.pos.x, p.pos.y);
-    p.carry.x = raft ? raft.vel.x : 0;
-    p.carry.y = raft ? raft.vel.y : 0;
-    p.step(dt, steer, lv);
-
-    if (!p.spawnHold && (lv.state === 'ready' || !lv.timerRunning)) {
-      lv.state = 'playing';
-      lv.timerRunning = true;
-    }
-
-    for (const ev of p.events) {
-      if (ev === 'hop') {
-        this.particles.puff(p.prevPos.x, p.prevPos.y, 8, 'rgba(200,250,255,0.9)', 1.2);
-      } else if (ev === 'fall') {
-        this.kill('fall');
-        return;
-      }
-    }
-
-    // Thin ice starts to give way under the skater.
-    if (!p.airborne && lv.touch(p.pos.x, p.pos.y)) {
-      this.particles.puff(p.pos.x, p.pos.y, 5, 'rgba(184,216,232,0.9)', 1.4);
-    }
-
-    // Entity contacts: hazards, bumpers, pickups.
-    this.contacts.length = 0;
-    lv.world.interact(p.pos, p.prevPos, p.velDir, p.airborne, this.contacts);
-    for (const ev of this.contacts) {
+    simStep(lv, p, steer, dt, this.events);
+    if (lv.timerRunning || this.events.some((e) => e.kind === 'finish')) this.ghost.record(p.pos.x, p.pos.y, p.heading, true);
+    for (const ev of this.events) {
       switch (ev.kind) {
         case 'death':
           this.kill(ev.cause);
           return;
+        case 'hop':
+          this.particles.puff(ev.from.x, ev.from.y, 8, 'rgba(200,250,255,0.9)', 1.2);
+          break;
+        case 'crack':
+          this.particles.puff(ev.at.x, ev.at.y, 5, 'rgba(184,216,232,0.9)', 1.4);
+          break;
         case 'bounce':
-          p.bounce(ev.heading, ev.pos);
           this.camera.shake(0.08, 0.12);
           this.particles.puff(ev.at.x, ev.at.y, 8, '#FFD400', 2.5);
           break;
         case 'crystal':
-          p.refillHop();
           this.particles.puff(ev.at.x, ev.at.y, 12, '#FF5CF0', 3);
           break;
         case 'key':
@@ -193,6 +197,16 @@ export class Game {
           break;
         case 'star':
           this.particles.burstShards(ev.at.x, ev.at.y, ['#FFD400', '#FFF3A0'], 10);
+          break;
+        case 'checkpoint':
+          this.particles.puff(p.pos.x, p.pos.y, 14, '#33E1FF', 3);
+          break;
+        case 'finish':
+          this.clearedT = 0;
+          this.newBest = this.ghost.finish(lv.time);
+          for (let i = 0; i < 4; i++) this.particles.burstShards(p.pos.x, p.pos.y, ['#FF2E63', '#FFD400', '#5CE1E6', '#FFFFFF'], 10);
+          break;
+        default:
           break;
       }
     }
@@ -219,21 +233,19 @@ export class Game {
       }
     }
 
-    if (lv.checkCheckpoint(p.pos)) {
-      this.particles.puff(p.pos.x, p.pos.y, 14, '#33E1FF', 3);
-    }
-
-    if (lv.isFinish(p.pos)) {
-      lv.state = 'cleared';
-      lv.timerRunning = false;
-      this.clearedT = 0;
-      for (let i = 0; i < 4; i++) this.particles.burstShards(p.pos.x, p.pos.y, ['#FF2E63', '#FFD400', '#5CE1E6', '#FFFFFF'], 10);
-    }
-
     this.camera.follow(p.pos, p.velocity, dt);
   }
 
+  /** Hand the controls to a route-following bot (or back to the player with null). */
+  setAutopilot(route: BotRoute | null, waits: number[] = []): void {
+    this.autopilot = route ? { route, waits, bot: new Bot(route, waits) } : null;
+  }
+
   private resolveInput(): SteerInput {
+    if (this.autopilot) {
+      this.input.sample();
+      return this.autopilot.bot.input(this.levels, this.player, FIXED_DT);
+    }
     const f = this.input.sample();
     let target: number | null = null;
     if (f.mouseScreen) target = mouseTargetAngle(this.player.pos, this.camera.screenToWorld(f.mouseScreen));
@@ -267,6 +279,12 @@ export class Game {
     this.camera.shake(0.22, 0.25);
   }
 
+  private ghostView(): FrameView['ghost'] {
+    if (this.opts.capture || !this.ghost.hasGhost) return null;
+    const f = this.ghost.sample(this.levels.time);
+    return f ? { x: f.x, y: f.y, heading: f.a } : null;
+  }
+
   // ------------------------------------------------------------------ rendering
   private render(alpha: number, realDt: number): void {
     this.fpsAcc += realDt;
@@ -289,7 +307,11 @@ export class Game {
     if (lv.state === 'cleared' && !capture) {
       overlay = {
         title: 'LEVEL CLEARED!',
-        lines: [`Time ${formatTime(lv.time)}   ·   Deaths ${lv.deaths}`, 'Press Enter / tap to replay'],
+        lines: [
+          `Time ${formatTime(lv.time)}   ·   Deaths ${lv.deaths}   ·   Stars ${lv.world.starsTaken}/${lv.world.stars.length}`,
+          this.newBest ? 'NEW PERSONAL BEST!' : `Best ${this.ghost.bestTime !== null ? formatTime(this.ghost.bestTime) : '--'}   ·   Par ${formatTime(lv.level.parTime)}`,
+          this.onNext ? 'Enter / tap: next level  ·  R: replay' : 'Enter / tap / R: replay',
+        ],
       };
     } else if (this.loop.paused) {
       overlay = { title: 'PAUSED', lines: ['Esc / Enter to resume  ·  R to restart'] };
@@ -312,6 +334,7 @@ export class Game {
         slip: p.slip,
       },
       coinsTaken: this.coinsTaken,
+      ghost: this.ghostView(),
       hud: { level: lv.level.id, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, show: !capture },
       touch: {
         hopButton: touch && p.hopUnlocked ? this.input.hopButton : null,
