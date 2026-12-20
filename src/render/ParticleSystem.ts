@@ -2,7 +2,7 @@
  * Pooled particles. Particles live in world space with a fake height axis (z) so shards can
  * arc up and fall back onto the ice in the 2.5D view.
  */
-export type ParticleShape = 'shard' | 'dot' | 'spark';
+export type ParticleShape = 'shard' | 'dot' | 'spark' | 'after';
 
 export interface Particle {
   active: boolean;
@@ -128,6 +128,26 @@ export class ParticleSystem {
       p.vrot = 0;
       p.size = 0.08 + Math.random() * 0.06;
       p.life = p.maxLife = 0.35 + Math.random() * 0.15;
+      p.color = color;
+    }
+  }
+
+  /** Afterimages along a blink path. */
+  afterimages(from: { x: number; y: number }, to: { x: number; y: number }, heading: number, color: string, n = 4): void {
+    for (let i = 0; i < n; i++) {
+      const k = i / n;
+      const p = this.spawn();
+      p.shape = 'after';
+      p.x = from.x + (to.x - from.x) * k;
+      p.y = from.y + (to.y - from.y) * k;
+      p.z = 0;
+      p.vx = p.vy = p.vz = 0;
+      p.gravity = 0;
+      p.drag = 0;
+      p.rot = heading;
+      p.vrot = 0;
+      p.size = 0.62;
+      p.life = p.maxLife = 0.12 + k * 0.18;
       p.color = color;
     }
   }

@@ -1,0 +1,270 @@
+import { Storage } from '../engine/Storage';
+
+type Wave = OscillatorType;
+
+/**
+ * Fully procedural Web Audio sound: no audio files. The context is created lazily and resumed
+ * on the first user gesture (browser autoplay policy). Every method is a safe no-op when
+ * Web Audio is unavailable.
+ */
+export class SoundEngine {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private sfx: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
+  // Continuous skate loop.
+  private slideSrc: AudioBufferSourceNode | null = null;
+  private slideFilter: BiquadFilterNode | null = null;
+  private slideGain: GainNode | null = null;
+  // Avalanche rumble loop.
+  private rumbleGain: GainNode | null = null;
+
+  private userMuted: boolean;
+  /** Muted by the host (ads / tab hidden), independent of the player's setting. */
+  private hostMuted = false;
+
+  constructor() {
+    this.userMuted = Storage.get<boolean>('muted', false);
+    const unlock = (): void => {
+      this.ensure();
+      void this.ctx?.resume().catch(() => undefined);
+    };
+    for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, unlock, { passive: true });
+  }
+
+  get muted(): boolean {
+    return this.userMuted;
+  }
+
+  setMuted(m: boolean): void {
+    this.userMuted = m;
+    Storage.set('muted', m);
+    this.applyVolume();
+  }
+
+  toggleMute(): boolean {
+    this.setMuted(!this.userMuted);
+    return this.userMuted;
+  }
+
+  /** Host-level mute (ad playing, page hidden). */
+  setHostMuted(m: boolean): void {
+    this.hostMuted = m;
+    this.applyVolume();
+  }
+
+  private applyVolume(): void {
+    if (!this.ctx || !this.master) return;
+    const v = this.userMuted || this.hostMuted ? 0 : 0.8;
+    this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+  }
+
+  private ensure(): AudioContext | null {
+    if (this.ctx) return this.ctx;
+    try {
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return null;
+      const ctx = new Ctor();
+      this.ctx = ctx;
+      this.master = ctx.createGain();
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.ratio.value = 4;
+      this.master.connect(comp).connect(ctx.destination);
+      this.sfx = ctx.createGain();
+      this.sfx.gain.value = 0.9;
+      this.sfx.connect(this.master);
+      // 2 s of white noise shared by all noisy sounds.
+      const len = ctx.sampleRate * 2;
+      this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = this.noise.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.applyVolume();
+      this.startLoops();
+      return ctx;
+    } catch {
+      this.ctx = null;
+      return null;
+    }
+  }
+
+  private ready(): AudioContext | null {
+    const c = this.ctx;
+    if (!c || c.state !== 'running' || this.userMuted || this.hostMuted) return null;
+    return c;
+  }
+
+  // ------------------------------------------------------------------ building blocks
+  private tone(freq: number, dur: number, opts: { type?: Wave; gain?: number; to?: number; delay?: number; attack?: number } = {}): void {
+    const c = this.ready();
+    if (!c || !this.sfx) return;
+    const t0 = c.currentTime + (opts.delay ?? 0);
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = opts.type ?? 'sine';
+    o.frequency.setValueAtTime(freq, t0);
+    if (opts.to) o.frequency.exponentialRampToValueAtTime(opts.to, t0 + dur);
+    const peak = opts.gain ?? 0.25;
+    const a = opts.attack ?? 0.005;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(this.sfx);
+    o.start(t0);
+    o.stop(t0 + dur + 0.02);
+  }
+
+  private noiseBurst(dur: number, opts: { type?: BiquadFilterType; freq?: number; q?: number; gain?: number; delay?: number; to?: number } = {}): void {
+    const c = this.ready();
+    if (!c || !this.sfx || !this.noise) return;
+    const t0 = c.currentTime + (opts.delay ?? 0);
+    const src = c.createBufferSource();
+    src.buffer = this.noise;
+    const f = c.createBiquadFilter();
+    f.type = opts.type ?? 'bandpass';
+    f.frequency.setValueAtTime(opts.freq ?? 2000, t0);
+    if (opts.to) f.frequency.exponentialRampToValueAtTime(opts.to, t0 + dur);
+    f.Q.value = opts.q ?? 1;
+    const g = c.createGain();
+    g.gain.setValueAtTime(opts.gain ?? 0.3, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(f).connect(g).connect(this.sfx);
+    src.start(t0, Math.random() * 1.5);
+    src.stop(t0 + dur + 0.02);
+  }
+
+  private startLoops(): void {
+    const c = this.ctx;
+    if (!c || !this.noise || !this.sfx) return;
+    // Ice skate hiss: band-passed noise whose centre / level follow speed and turning.
+    this.slideSrc = c.createBufferSource();
+    this.slideSrc.buffer = this.noise;
+    this.slideSrc.loop = true;
+    this.slideFilter = c.createBiquadFilter();
+    this.slideFilter.type = 'bandpass';
+    this.slideFilter.frequency.value = 900;
+    this.slideFilter.Q.value = 1.2;
+    this.slideGain = c.createGain();
+    this.slideGain.gain.value = 0;
+    this.slideSrc.connect(this.slideFilter).connect(this.slideGain).connect(this.sfx);
+    this.slideSrc.start();
+    // Avalanche rumble: low-passed noise.
+    const r = c.createBufferSource();
+    r.buffer = this.noise;
+    r.loop = true;
+    const lf = c.createBiquadFilter();
+    lf.type = 'lowpass';
+    lf.frequency.value = 160;
+    this.rumbleGain = c.createGain();
+    this.rumbleGain.gain.value = 0;
+    r.connect(lf).connect(this.rumbleGain).connect(this.sfx);
+    r.start();
+  }
+
+  // ------------------------------------------------------------------ continuous
+  /**
+   * Update the skate hiss every frame. `turn` 0..1 = how hard the blades carve: a hard turn
+   * opens the filter and boosts the level for the scraping "shhhk".
+   */
+  updateSlide(speed: number, turn: number, onIce: boolean, nitro: boolean): void {
+    const c = this.ctx;
+    if (!c || !this.slideFilter || !this.slideGain) return;
+    const moving = onIce && speed > 0.1;
+    const base = moving ? 0.035 + Math.min(speed, 8) * 0.004 : 0;
+    const scrape = moving ? turn * turn * 0.11 : 0;
+    const t = c.currentTime;
+    this.slideGain.gain.setTargetAtTime(base + scrape, t, 0.05);
+    this.slideFilter.frequency.setTargetAtTime((nitro ? 1300 : 850) + turn * 2200, t, 0.05);
+    this.slideFilter.Q.setTargetAtTime(1 + turn * 2.5, t, 0.08);
+  }
+
+  /** 0 = silent, 1 = wall right behind you. */
+  updateRumble(level: number): void {
+    const c = this.ctx;
+    if (!c || !this.rumbleGain) return;
+    this.rumbleGain.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.5, c.currentTime, 0.15);
+  }
+
+  stopContinuous(): void {
+    this.updateSlide(0, 0, false, false);
+    this.updateRumble(0);
+  }
+
+  // ------------------------------------------------------------------ one-shots
+  /** Micro blink: fast 320 → 980 Hz up-sweep over 110 ms plus an air puff. */
+  hop(): void {
+    this.tone(320, 0.11, { type: 'sine', to: 980, gain: 0.28 });
+    this.tone(640, 0.09, { type: 'triangle', to: 1960, gain: 0.06 });
+    this.noiseBurst(0.12, { type: 'highpass', freq: 2500, gain: 0.12 });
+  }
+
+  /** Hop recharged: tiny glassy tick. */
+  hopReady(): void {
+    this.tone(1760, 0.06, { type: 'sine', gain: 0.07 });
+    this.tone(2637, 0.05, { type: 'sine', gain: 0.04, delay: 0.03 });
+  }
+
+  /** Shatter: low thump + three staggered glassy bursts. */
+  crash(): void {
+    this.tone(140, 0.22, { type: 'sine', to: 40, gain: 0.5 });
+    this.noiseBurst(0.18, { type: 'lowpass', freq: 900, gain: 0.35 });
+    for (let i = 0; i < 3; i++) {
+      const f = 2200 + Math.random() * 2600;
+      this.tone(f, 0.09, { type: i % 2 ? 'square' : 'triangle', gain: 0.06, delay: 0.015 * (i + 1), to: f * 0.7 });
+      this.noiseBurst(0.07, { type: 'highpass', freq: 4000 + Math.random() * 2000, gain: 0.12, delay: 0.015 * (i + 1) });
+    }
+  }
+
+  /** Thin ice starting to give. */
+  crack(): void {
+    this.noiseBurst(0.06, { type: 'bandpass', freq: 3200 + Math.random() * 1500, q: 6, gain: 0.18 });
+  }
+
+  /** Energy crystal: C5 → G5. */
+  crystal(): void {
+    this.tone(523.25, 0.18, { type: 'triangle', gain: 0.2 });
+    this.tone(783.99, 0.26, { type: 'triangle', gain: 0.2, delay: 0.07 });
+  }
+
+  /** Gold star: E5 → B5 → E6. */
+  star(): void {
+    [659.25, 987.77, 1318.51].forEach((f, i) => this.tone(f, 0.28, { type: 'sine', gain: 0.2, delay: i * 0.07 }));
+    this.tone(2637, 0.4, { type: 'sine', gain: 0.04, delay: 0.2 });
+  }
+
+  /** Checkpoint: soft bell (inharmonic partials, long decay). */
+  checkpoint(): void {
+    const f = 880;
+    this.tone(f, 1.1, { type: 'sine', gain: 0.16 });
+    this.tone(f * 2.76, 0.6, { type: 'sine', gain: 0.05 });
+    this.tone(f * 5.4, 0.3, { type: 'sine', gain: 0.025 });
+  }
+
+  key(): void {
+    this.tone(1046.5, 0.12, { type: 'square', gain: 0.06 });
+    this.tone(1568, 0.2, { type: 'square', gain: 0.06, delay: 0.06 });
+  }
+
+  /** Bumper: rubbery boing. */
+  bounce(): void {
+    this.tone(220, 0.18, { type: 'sine', to: 520, gain: 0.3 });
+    this.tone(110, 0.12, { type: 'triangle', gain: 0.15 });
+  }
+
+  /** Level clear: bright 4-step rising synth chord. */
+  victory(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, i) => {
+      this.tone(f, 0.9 - i * 0.1, { type: 'sawtooth', gain: 0.07, delay: i * 0.09, attack: 0.02 });
+      this.tone(f * 2, 0.6, { type: 'sine', gain: 0.05, delay: i * 0.09 });
+    });
+    this.tone(261.63, 1.1, { type: 'triangle', gain: 0.15, delay: 0.27 });
+  }
+
+  /** UI click. */
+  click(): void {
+    this.tone(900, 0.04, { type: 'square', gain: 0.05 });
+  }
+}
+
+export const sound = new SoundEngine();

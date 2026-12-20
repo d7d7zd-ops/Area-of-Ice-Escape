@@ -1,4 +1,5 @@
 import { Game, type LoadOptions } from './Game';
+import { sound } from './audio/SoundEngine';
 import { generateDaily } from './level/DailyGenerator';
 import { campaign, campaignDefs } from './level/levels';
 import { solveLevel } from './level/Bot';
@@ -67,7 +68,8 @@ if (import.meta.env.DEV) {
 // Pause when the tab is hidden so the timer never runs in the background.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && game.levels.state !== 'cleared') game.loop.paused = true;
+  sound.setHostMuted(document.hidden);
 });
 
 // Expose for automated playtests in debug mode only.
-if (flag('debug')) (window as unknown as { __game: Game }).__game = game;
+if (flag('debug') || flag('auto')) (window as unknown as { __game: Game }).__game = game;

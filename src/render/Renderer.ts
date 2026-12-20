@@ -1,4 +1,10 @@
 import { THEMES, TILE_COLORS, VISUAL_R, HITBOX_R, getDpr, type ThemePalette } from '../config/constants';
+import type { SkinId, TrailId } from '../config/cosmetics';
+import { Background } from './Background';
+import { shade } from './color';
+import { drawSkin } from './SkinRenderer';
+import { SLAB_DEPTH, TileBaker } from './TileBaker';
+import { drawTrail, type Trail } from './TrailRenderer';
 import type { Camera } from '../engine/Camera';
 import type { HopButton } from '../engine/InputManager';
 import { TileType, type LevelData, type Vec2 } from '../level/types';
@@ -24,7 +30,11 @@ export interface FrameView {
     airborne: boolean;
     cursed: boolean;
     slip: number;
+    /** 1 → 0 white flash when the hop becomes ready. */
+    hopFlash: number;
+    skin: SkinId;
   };
+  trail: { trail: Trail; style: TrailId; now: number };
   coinsTaken: ReadonlySet<number>;
   /** Personal-best ghost pose, if any. */
   ghost: { x: number; y: number; heading: number } | null;
@@ -35,12 +45,10 @@ export interface FrameView {
   time: number;
 }
 
-/** Side-wall depth of the floating ice slabs, in tiles. */
-const SLAB_DEPTH = 0.28;
-
 /**
- * Milestone 1 renderer: clean, readable debug-grade visuals with a hint of the final
- * 2.5D slab look. The full baked/offscreen pipeline arrives in Milestone 4.
+ * Main render pipeline: parallax abyss → baked 2.5D ice chunks → live tiles (cracked ice,
+ * animated nitro/curse overlays) → ground entities → trail → upright entities → particles →
+ * ghost → player (+ diegetic hop ring) → avalanche walls → screen-space HUD.
  */
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
@@ -56,9 +64,25 @@ export class Renderer {
   }
 
   private readonly ents: EntityRenderer;
+  private readonly baker = new TileBaker();
+  private readonly bg = new Background();
+
+  /** Render-resolution multiplier (0.5..1) lowered by the governor on slow devices. */
+  private quality = 1;
+
+  setQuality(q: number): void {
+    const nq = Math.max(0.5, Math.min(1, q));
+    if (Math.abs(nq - this.quality) < 0.01) return;
+    this.quality = nq;
+    this.resize(this.w, this.h);
+  }
+
+  get renderQuality(): number {
+    return this.quality;
+  }
 
   resize(w: number, h: number): void {
-    this.dpr = getDpr();
+    this.dpr = Math.max(0.5, getDpr() * this.quality);
     this.w = w;
     this.h = h;
     this.canvas.width = Math.round(w * this.dpr);
@@ -71,16 +95,18 @@ export class Renderer {
     const ctx = this.ctx;
     const pal = THEMES[view.level.theme];
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = pal.abyss;
-    ctx.fillRect(0, 0, this.w, this.h);
+    this.bg.draw(ctx, this.w, this.h, view.level.theme, cam, view.time);
 
     // World transform: 1 unit = 1 tile.
     const s = cam.scale;
     ctx.setTransform(this.dpr * s, 0, 0, this.dpr * s, -cam.left * s * this.dpr, -cam.top * s * this.dpr);
-    this.drawTiles(cam, view, pal);
+    this.baker.prepare(view.level, pal, s * this.dpr);
+    this.baker.draw(ctx, cam.left, cam.top, this.w / s, this.h / s);
+    this.drawLiveTiles(cam, view, pal);
     this.ents.drawGround(view.world, pal);
     this.drawCoins(view);
     this.drawCheckpoints(view);
+    if (view.player.visible) drawTrail(ctx, view.trail.trail, view.trail.style, view.trail.now, view.player.pos);
     this.ents.drawUpright(view.world, pal, view.time);
     this.drawParticles(particles);
     this.drawGhost(view);
@@ -101,7 +127,8 @@ export class Renderer {
     }
   }
 
-  private drawTiles(cam: Camera, view: FrameView, pal: ThemePalette): void {
+  /** Tiles that change every frame: cracked ice states and animated nitro / curse overlays. */
+  private drawLiveTiles(cam: Camera, view: FrameView, pal: ThemePalette): void {
     const ctx = this.ctx;
     const level = view.level;
     const x0 = Math.max(0, Math.floor(cam.left) - 1);
@@ -111,98 +138,68 @@ export class Renderer {
     const g = level.grid;
     const W = level.width;
     const cracks = view.cracks;
-    const solid = (x: number, y: number): boolean => {
-      const t = g[y]?.[x];
-      if (t === undefined || t === TileType.Void) return false;
-      if (t === TileType.CrackedIce) return cracks.get(y * W + x)?.phase !== 'collapsed';
+    const t = view.time;
+    const solidAt = (x: number, y: number): boolean => {
+      const tt = g[y]?.[x];
+      if (tt === undefined || tt === TileType.Void) return false;
+      if (tt === TileType.CrackedIce) return cracks.get(y * W + x)?.phase !== 'collapsed';
       return true;
     };
-
-    // Pass 1: side walls where the tile below is void (floating slab depth).
-    for (let y = y0; y <= y1; y++) {
-      const row = g[y]!;
-      for (let x = x0; x <= x1; x++) {
-        if (!solid(x, y) || solid(x, y + 1)) continue;
-        ctx.fillStyle = row[x] === TileType.Snow ? TILE_COLORS.snowSide : pal.iceSide;
-        ctx.fillRect(x, y + 1, 1.001, SLAB_DEPTH);
-      }
-    }
-    // Pass 2: top faces.
-    const t = view.time;
     for (let y = y0; y <= y1; y++) {
       const row = g[y]!;
       for (let x = x0; x <= x1; x++) {
         const tt = row[x]!;
-        if (tt === TileType.Void) continue;
-        if (tt === TileType.CrackedIce) {
+        if (tt === TileType.NitroIce) {
+          // Scrolling white chevrons.
+          const off = (t * 2.2 + (x % 2) * 0.5) % 1;
+          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+          ctx.lineWidth = 0.08;
+          ctx.beginPath();
+          const cx = x + off;
+          ctx.moveTo(cx - 0.18, y + 0.28);
+          ctx.lineTo(cx + 0.08, y + 0.5);
+          ctx.lineTo(cx - 0.18, y + 0.72);
+          ctx.stroke();
+        } else if (tt === TileType.CurseIce) {
+          // Slowly rotating vortex.
+          ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+          ctx.lineWidth = 0.06;
+          const a = -t * 1.4 + (x + y) * 0.7;
+          ctx.beginPath();
+          ctx.arc(x + 0.5, y + 0.5, 0.3, a, a + Math.PI * 1.1);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(x + 0.5, y + 0.5, 0.14, a + Math.PI, a + Math.PI * 2);
+          ctx.stroke();
+        } else if (tt === TileType.CrackedIce) {
           const c = cracks.get(y * W + x);
           if (c?.phase === 'collapsed') {
-            // Faint ghost outline while it reforms.
             const k = c.t / CRACK_RESTORE;
             if (k > 0.7) {
-              ctx.fillStyle = `rgba(184,216,232,${(k - 0.7) * 1.2})`;
-              ctx.fillRect(x + 0.05, y + 0.05, 0.9, 0.9);
+              ctx.fillStyle = `rgba(184,216,232,${(k - 0.7) * 1.4})`;
+              ctx.fillRect(x + 0.08, y + 0.08, 0.84, 0.84);
             }
             continue;
           }
           const sev = c ? c.t / CRACK_DELAY : 0;
-          const jx = c ? (Math.random() - 0.5) * 0.12 * sev : 0;
-          const jy = c ? (Math.random() - 0.5) * 0.12 * sev : 0;
-          ctx.fillStyle = c ? shade(TILE_COLORS.cracked, -0.25 * sev) : TILE_COLORS.cracked;
-          ctx.fillRect(x + jx, y + jy, 1.001, 1.001);
+          const jx = c ? (Math.random() - 0.5) * 0.14 * sev : 0;
+          const jy = c ? (Math.random() - 0.5) * 0.14 * sev : 0;
+          if (!solidAt(x, y + 1)) {
+            const wg = ctx.createLinearGradient(0, y + 1, 0, y + 1 + SLAB_DEPTH);
+            wg.addColorStop(0, shade(pal.iceSide, 0.2));
+            wg.addColorStop(1, shade(pal.iceSide, -0.4));
+            ctx.fillStyle = wg;
+            ctx.fillRect(x + jx, y + 1 + jy, 1.002, SLAB_DEPTH);
+          }
+          ctx.fillStyle = c ? shade(TILE_COLORS.cracked, -0.28 * sev) : TILE_COLORS.cracked;
+          ctx.fillRect(x + jx, y + jy, 1.002, 1.002);
+          if (!solidAt(x, y - 1)) {
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.fillRect(x + jx, y + jy, 1.002, 0.05);
+          }
           drawCrackPattern(ctx, x + jx, y + jy, sev);
-          continue;
-        }
-        ctx.fillStyle = this.topColor(tt, pal, x, y);
-        ctx.fillRect(x, y, 1.001, 1.001);
-        if (tt === TileType.Finish && (x + y) % 2 === 0) {
-          ctx.fillStyle = TILE_COLORS.finishB;
-          ctx.fillRect(x, y, 0.5, 0.5);
-          ctx.fillRect(x + 0.5, y + 0.5, 0.5, 0.5);
-        } else if (tt === TileType.NitroIce) {
-          // Scrolling chevrons.
-          const off = (t * 2.5) % 1;
-          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-          ctx.lineWidth = 0.07;
-          ctx.beginPath();
-          const cx = x + off;
-          ctx.moveTo(cx - 0.15, y + 0.3);
-          ctx.lineTo(cx + 0.1, y + 0.5);
-          ctx.lineTo(cx - 0.15, y + 0.7);
-          ctx.stroke();
-        } else if (tt === TileType.CurseIce) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-          ctx.lineWidth = 0.06;
-          ctx.beginPath();
-          ctx.arc(x + 0.5, y + 0.5, 0.28, t * 1.5, t * 1.5 + Math.PI * 1.3);
-          ctx.stroke();
         }
       }
-    }
-    // Pass 3: crisp top-edge highlights where the tile above is void.
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        if (solid(x, y) && !solid(x, y - 1)) ctx.fillRect(x, y, 1.001, 0.06);
-      }
-    }
-  }
-
-  private topColor(t: TileType, pal: ThemePalette, x: number, y: number): string {
-    switch (t) {
-      case TileType.Snow:
-        return TILE_COLORS.snowTop;
-      case TileType.NitroIce:
-        return TILE_COLORS.nitro;
-      case TileType.CrackedIce:
-        return TILE_COLORS.cracked;
-      case TileType.CurseIce:
-        return TILE_COLORS.curse;
-      case TileType.Finish:
-        return TILE_COLORS.finishA;
-      default:
-        // Very subtle checker so speed is readable on wide ice.
-        return (x + y) % 2 === 0 ? pal.iceTop : shade(pal.iceTop, -0.06);
     }
   }
 
@@ -248,7 +245,17 @@ export class Renderer {
       const a = Math.min(1, p.life / (p.maxLife * 0.4));
       ctx.globalAlpha = a;
       ctx.fillStyle = p.color;
-      if (p.shape === 'shard') {
+      if (p.shape === 'after') {
+        // Blink afterimage: a fading silhouette.
+        ctx.globalAlpha = a * 0.45;
+        ctx.save();
+        ctx.translate(p.x, p.y - 0.12);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        roundRect(ctx, -p.size / 2, -p.size / 2, p.size, p.size, p.size * 0.25);
+        ctx.fill();
+        ctx.restore();
+      } else if (p.shape === 'shard') {
         // shadow
         ctx.globalAlpha = a * 0.25;
         ctx.fillStyle = '#000';
@@ -273,24 +280,22 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** Translucent glowing cube replaying the personal best. */
+  /** Translucent glowing skater replaying the personal best. */
   private drawGhost(view: FrameView): void {
     const g = view.ghost;
     if (!g) return;
     const ctx = this.ctx;
-    const sz = VISUAL_R * 1.55;
     ctx.save();
+    // Cheap glow (no shadowBlur): a soft halo disc, then the translucent skin.
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = '#7DF9FF';
+    ctx.beginPath();
+    ctx.arc(g.x, g.y - 0.12, VISUAL_R * 1.25, 0, Math.PI * 2);
+    ctx.fill();
     ctx.globalAlpha = 0.38;
     ctx.translate(g.x, g.y - 0.12);
     ctx.rotate(g.heading);
-    ctx.shadowColor = '#7DF9FF';
-    ctx.shadowBlur = 12;
-    roundRect(ctx, -sz / 2, -sz / 2, sz, sz, sz * 0.25);
-    ctx.fillStyle = '#B8FBFF';
-    ctx.fill();
-    ctx.lineWidth = 0.05;
-    ctx.strokeStyle = '#FFFFFF';
-    ctx.stroke();
+    drawSkin(ctx, view.player.skin, VISUAL_R * 1.55, view.time);
     ctx.restore();
   }
 
@@ -302,50 +307,41 @@ export class Renderer {
     const r = VISUAL_R * pl.scale;
     const lift = pl.airborne ? 0.25 : 0;
 
-    // Hop cooldown ring under the feet.
+    // Diegetic hop cooldown ring under the feet.
     if (pl.hopUnlocked) {
+      const ready = pl.hopReadiness >= 1;
       ctx.lineWidth = 0.07;
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
       ctx.beginPath();
-      ctx.arc(x, y, 0.58, 0, Math.PI * 2);
+      ctx.arc(x, y + 0.05, 0.6, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = pl.hopReadiness >= 1 ? 'rgba(255,255,255,0.95)' : 'rgba(80,230,255,0.85)';
+      ctx.strokeStyle = ready ? 'rgba(255,255,255,0.85)' : 'rgba(80,230,255,0.9)';
       ctx.beginPath();
-      ctx.arc(x, y, 0.58, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pl.hopReadiness);
+      ctx.arc(x, y + 0.05, 0.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pl.hopReadiness);
       ctx.stroke();
+      if (pl.hopFlash > 0) {
+        ctx.strokeStyle = `rgba(255,255,255,${pl.hopFlash})`;
+        ctx.lineWidth = 0.12 * pl.hopFlash + 0.03;
+        ctx.beginPath();
+        ctx.arc(x, y + 0.05, 0.6 + (1 - pl.hopFlash) * 0.35, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
-    // Shadow
-    ctx.fillStyle = 'rgba(0,20,40,0.28)';
+    // Contact shadow
+    ctx.fillStyle = 'rgba(0,20,40,0.3)';
     ctx.beginPath();
-    ctx.ellipse(x, y + 0.12, r * 0.95, r * 0.55, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 0.14, r * (pl.airborne ? 0.7 : 0.95), r * 0.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Body: default "Frost Cube" — a rounded cube leaning into the drift.
     ctx.save();
     ctx.translate(x, y - 0.12 - lift);
+    // Lean into the drift: body faces slightly past the velocity.
     ctx.rotate(pl.heading + pl.slip * 0.6);
-    const sz = r * 1.55;
-    roundRect(ctx, -sz / 2, -sz / 2, sz, sz, sz * 0.25);
-    ctx.fillStyle = '#E9FBFF';
-    ctx.fill();
-    ctx.lineWidth = 0.05;
-    ctx.strokeStyle = '#1E6B8C';
-    ctx.stroke();
-    // Eyes looking forward.
-    ctx.fillStyle = '#0B1D3A';
-    ctx.beginPath();
-    ctx.arc(sz * 0.22, -sz * 0.17, sz * 0.09, 0, Math.PI * 2);
-    ctx.arc(sz * 0.22, sz * 0.17, sz * 0.09, 0, Math.PI * 2);
-    ctx.fill();
+    drawSkin(ctx, pl.skin, r * 1.55, view.time);
     ctx.restore();
 
-    if (pl.cursed) {
-      ctx.fillStyle = '#A855F7';
-      ctx.font = 'bold 0.5px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('⇄', x, y - 0.85);
-    }
+    if (pl.cursed) this.drawCurseIcon(x, y - 0.95, view.time);
 
     if (view.debug) {
       ctx.strokeStyle = '#FF2E63';
@@ -354,6 +350,31 @@ export class Renderer {
       ctx.arc(x, y, HITBOX_R, 0, Math.PI * 2);
       ctx.stroke();
     }
+  }
+
+  /** Purple reversed-steering badge floating over the skater. */
+  private drawCurseIcon(x: number, y: number, t: number): void {
+    const ctx = this.ctx;
+    const bob = Math.sin(t * 6) * 0.05;
+    ctx.save();
+    ctx.translate(x, y + bob);
+    ctx.fillStyle = 'rgba(168,85,247,0.9)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 0.05;
+    ctx.lineCap = 'round';
+    // Two opposing arrows.
+    ctx.beginPath();
+    ctx.moveTo(-0.16, -0.07);
+    ctx.lineTo(0.16, -0.07);
+    ctx.lineTo(0.08, -0.14);
+    ctx.moveTo(0.16, 0.07);
+    ctx.lineTo(-0.16, 0.07);
+    ctx.lineTo(-0.08, 0.14);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawHud(view: FrameView): void {
@@ -443,12 +464,4 @@ const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 };
 
-/** Lighten (+) / darken (−) a #RRGGBB colour. */
-export const shade = (hex: string, amt: number): string => {
-  const n = parseInt(hex.slice(1), 16);
-  const f = (c: number): number => Math.round(Math.max(0, Math.min(255, amt < 0 ? c * (1 + amt) : c + (255 - c) * amt)));
-  const r = f((n >> 16) & 255);
-  const g = f((n >> 8) & 255);
-  const b = f(n & 255);
-  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
-};
+export { shade };

@@ -132,16 +132,21 @@ export class EntityRenderer {
       const { x, y } = l.cfg.pivot;
       for (const e of l.ends) {
         ctx.strokeStyle = pal.hazard;
-        ctx.globalAlpha = 0.35;
-        ctx.lineWidth = 0.32;
+        ctx.globalAlpha = 0.3 + 0.1 * Math.sin(time * 30);
+        ctx.lineWidth = 0.4;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(x, y);
         ctx.lineTo(e.x, e.y);
         ctx.stroke();
         ctx.globalAlpha = 1;
+        ctx.lineWidth = 0.16;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(e.x, e.y);
+        ctx.stroke();
         ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 0.08;
+        ctx.lineWidth = 0.06;
         ctx.beginPath();
         ctx.moveTo(x, y);
         ctx.lineTo(e.x, e.y);

@@ -1,7 +1,10 @@
-import { DEATH_HITSTOP, DEATH_RESPAWN_AT, FIXED_DT, SPAWN_POP_TIME, THEMES } from './config/constants';
+import { DEATH_HITSTOP, DEATH_RESPAWN_AT, FIXED_DT, HOP_DISTANCE, SPAWN_POP_TIME, THEMES } from './config/constants';
+import type { SkinId, TrailId } from './config/cosmetics';
+import { Trail } from './render/TrailRenderer';
+import { sound } from './audio/SoundEngine';
 import { Camera } from './engine/Camera';
 import { GameLoop } from './engine/GameLoop';
-import { InputManager } from './engine/InputManager';
+import { InputManager, type MetaKey } from './engine/InputManager';
 import { easeOutBack, lerp } from './engine/MathUtil';
 import { simStep, type DeathCause, type SimEvent } from './engine/SimCore';
 import { Bot, type BotRoute } from './level/Bot';
@@ -57,6 +60,11 @@ export class Game {
   /** Scripted driver (title-screen demo / automated playtests); null = human input. */
   private autopilot: { route: BotRoute; waits: number[]; bot: Bot } | null = null;
   private newBest = false;
+  private readonly trail = new Trail();
+  private hopFlash = 0;
+  /** Equipped cosmetics. */
+  skin: SkinId = 'frost-cube';
+  trailStyle: TrailId = 'ice-mist';
   /** Called when the player asks for the next level from the clear screen. */
   onNext: (() => void) | null = null;
 
@@ -97,6 +105,7 @@ export class Game {
   }
 
   restartLevel(): void {
+    this.trail.clear();
     if (this.autopilot) this.autopilot.bot = new Bot(this.autopilot.route, this.autopilot.waits);
     this.levels.restart();
     this.ghost.reset();
@@ -110,14 +119,18 @@ export class Game {
 
   private spawnAt(): void {
     this.player.reset(this.levels.activeCheckpoint);
+    this.trail.cut();
     this.spawnPopT = 0;
     this.input.flush();
     this.particles.puff(this.player.pos.x, this.player.pos.y, 10, '#FFFFFF', 2.2);
   }
 
-  private onMeta(k: 'pause' | 'restart' | 'confirm'): void {
-    if (k === 'pause') {
+  private onMeta(k: MetaKey): void {
+    if (k === 'mute') {
+      sound.toggleMute();
+    } else if (k === 'pause') {
       if (this.levels.state !== 'cleared') this.loop.paused = !this.loop.paused;
+      if (this.loop.paused) sound.stopContinuous();
     } else if (k === 'restart') {
       this.restartLevel();
     } else if (k === 'confirm') {
@@ -179,30 +192,50 @@ export class Game {
         case 'death':
           this.kill(ev.cause);
           return;
-        case 'hop':
+        case 'hop': {
+          sound.hop();
+          const to = { x: ev.from.x + Math.cos(p.heading) * HOP_DISTANCE, y: ev.from.y + Math.sin(p.heading) * HOP_DISTANCE };
+          this.particles.afterimages(ev.from, to, p.heading, '#BFF6FF');
           this.particles.puff(ev.from.x, ev.from.y, 8, 'rgba(200,250,255,0.9)', 1.2);
+          this.trail.cut();
+          break;
+        }
+        case 'land':
+          this.particles.puff(p.pos.x, p.pos.y, 6, 'rgba(255,255,255,0.8)', 1.6);
+          break;
+        case 'hop-ready':
+          this.hopFlash = 1;
+          sound.hopReady();
           break;
         case 'crack':
+          sound.crack();
           this.particles.puff(ev.at.x, ev.at.y, 5, 'rgba(184,216,232,0.9)', 1.4);
           break;
         case 'bounce':
+          sound.bounce();
           this.camera.shake(0.08, 0.12);
           this.particles.puff(ev.at.x, ev.at.y, 8, '#FFD400', 2.5);
           break;
         case 'crystal':
+          sound.crystal();
           this.particles.puff(ev.at.x, ev.at.y, 12, '#FF5CF0', 3);
           break;
         case 'key':
+          sound.key();
           this.particles.puff(ev.at.x, ev.at.y, 12, '#FFD400', 3);
           break;
         case 'star':
+          sound.star();
           this.particles.burstShards(ev.at.x, ev.at.y, ['#FFD400', '#FFF3A0'], 10);
           break;
         case 'checkpoint':
+          sound.checkpoint();
           this.particles.puff(p.pos.x, p.pos.y, 14, '#33E1FF', 3);
           break;
         case 'finish':
           this.clearedT = 0;
+          sound.stopContinuous();
+          sound.victory();
           this.newBest = this.ghost.finish(lv.time);
           for (let i = 0; i < 4; i++) this.particles.burstShards(p.pos.x, p.pos.y, ['#FF2E63', '#FFD400', '#5CE1E6', '#FFFFFF'], 10);
           break;
@@ -210,6 +243,10 @@ export class Game {
           break;
       }
     }
+
+    if (p.moving && !p.airborne) this.trail.push(p.pos, this.simTime);
+    this.trail.prune(this.simTime);
+    if (this.hopFlash > 0) this.hopFlash = Math.max(0, this.hopFlash - dt * 3.5);
 
     // Ice chips while carving hard.
     if (!p.airborne && p.surface !== TileType.Snow && p.surface !== TileType.Void && p.turnIntensity > 0.55) {
@@ -234,6 +271,46 @@ export class Game {
     }
 
     this.camera.follow(p.pos, p.velocity, dt);
+    this.updateAudio();
+  }
+
+  /**
+   * Dynamic resolution: if the frame rate sags for ~1.5 s, render fewer pixels (down to half
+   * resolution); climb back slowly when there is headroom. Keeps 60 FPS on low-end devices.
+   */
+  private slowSamples = 0;
+  private fastSamples = 0;
+  private governQuality(): void {
+    if (this.loop.paused || document.hidden) return;
+    const q = this.renderer.renderQuality;
+    if (this.fps < 50) {
+      this.fastSamples = 0;
+      if (++this.slowSamples >= 3 && q > 0.5) {
+        this.renderer.setQuality(q - 0.15);
+        this.slowSamples = 0;
+      }
+    } else if (this.fps > 58) {
+      this.slowSamples = 0;
+      if (++this.fastSamples >= 20 && q < 1) {
+        this.renderer.setQuality(q + 0.1);
+        this.fastSamples = 0;
+      }
+    }
+  }
+
+  /** Skate hiss follows speed / carving; the avalanche rumbles louder as it closes in. */
+  private updateAudio(): void {
+    const p = this.player;
+    const surf = p.surface;
+    const onIce = !p.airborne && surf !== TileType.Snow && surf !== TileType.Void;
+    sound.updateSlide(p.speed, p.turnIntensity, onIce, surf === TileType.NitroIce);
+    let rumble = 0;
+    for (const a of this.levels.world.avalanches) {
+      if (a.state !== 'running') continue;
+      const d = (p.pos.x - a.pos.x) * a.cfg.direction.x + (p.pos.y - a.pos.y) * a.cfg.direction.y;
+      rumble = Math.max(rumble, 1 - Math.min(1, Math.max(0, d) / 9));
+    }
+    sound.updateRumble(rumble);
   }
 
   /** Hand the controls to a route-following bot (or back to the player with null). */
@@ -272,6 +349,8 @@ export class Game {
     const n = 18 + Math.floor(Math.random() * 7);
     this.particles.burstShards(p.pos.x, p.pos.y, ['#E9FBFF', pal.iceTop, '#FFFFFF', pal.iceSide], n);
     lv.registerDeath();
+    sound.crash();
+    sound.stopContinuous();
     lv.state = 'dying';
     this.dyingT = 0;
     this.pulling = false;
@@ -293,6 +372,7 @@ export class Game {
       this.fps = this.fpsFrames / this.fpsAcc;
       this.fpsAcc = 0;
       this.fpsFrames = 0;
+      this.governQuality();
     }
     this.camera.tick(realDt);
     const p = this.player;
@@ -332,7 +412,10 @@ export class Game {
         airborne: p.airborne,
         cursed: p.cursed,
         slip: p.slip,
+        hopFlash: this.hopFlash,
+        skin: this.skin,
       },
+      trail: { trail: this.trail, style: this.trailStyle, now: this.simTime },
       coinsTaken: this.coinsTaken,
       ghost: this.ghostView(),
       hud: { level: lv.level.id, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, show: !capture },
@@ -344,7 +427,7 @@ export class Game {
       debug: this.opts.debug
         ? {
             fps: this.fps,
-            text: `mode:${this.input.mode} spd:${p.speed.toFixed(2)} surf:${TileType[p.surface]} slip:${p.slip.toFixed(2)} cd:${p.hopCooldown.toFixed(2)}`,
+            text: `q:${this.renderer.renderQuality.toFixed(2)} mode:${this.input.mode} spd:${p.speed.toFixed(2)} surf:${TileType[p.surface]} slip:${p.slip.toFixed(2)} cd:${p.hopCooldown.toFixed(2)}`,
           }
         : null,
       time: this.simTime,

@@ -2,6 +2,7 @@ import { MOUSE_REACQUIRE_PX, STICK_DEADZONE_PX } from '../config/constants';
 import type { Vec2 } from '../level/types';
 
 export type ControlMode = 'mouse' | 'keyboard' | 'touch';
+export type MetaKey = 'pause' | 'restart' | 'confirm' | 'mute';
 
 /** One snapshot of player intent, consumed once per fixed step. */
 export interface InputFrame {
@@ -50,7 +51,7 @@ export class InputManager {
   private touchIds = new Set<number>();
 
   /** Callbacks for meta keys (pause / restart / confirm). */
-  onMetaKey: ((key: 'pause' | 'restart' | 'confirm') => void) | null = null;
+  onMetaKey: ((key: MetaKey) => void) | null = null;
 
   private viewW = 1;
   private viewH = 1;
@@ -216,6 +217,10 @@ export class InputManager {
     }
     if (c === 'KeyR') {
       if (!e.repeat) this.onMetaKey?.('restart');
+      return;
+    }
+    if (c === 'KeyM') {
+      if (!e.repeat) this.onMetaKey?.('mute');
       return;
     }
     if (c === 'Enter') {
