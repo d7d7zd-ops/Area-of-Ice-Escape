@@ -1,6 +1,8 @@
 import {
   BUMPER_HOLD,
   BUMPER_IMPULSE,
+  AIR_CHAIN_DRIFT,
+  AIR_CHAIN_GRACE,
   COYOTE_TIME,
   DRIFT_LAG,
   HOP_BUFFER,
@@ -66,6 +68,10 @@ export class PlayerPhysics {
   private hopBufferForward = false;
   /** Seconds the centre has been over the void. */
   coyote = 0;
+  /** Allowed time over the void before falling (extended while hanging in a crystal chain). */
+  private coyoteLimit = COYOTE_TIME;
+  /** True while hanging in the air between chained blinks. */
+  hanging = false;
   /** Bumper impulse timers. */
   private boostT = 0;
   boostMul = 1;
@@ -92,6 +98,8 @@ export class PlayerPhysics {
     this.hopTimer = 0;
     this.hopBuffer = 0;
     this.coyote = 0;
+    this.coyoteLimit = COYOTE_TIME;
+    this.hanging = false;
     this.boostT = 0;
     this.boostMul = 1;
     this.carry = { x: 0, y: 0 };
@@ -124,6 +132,12 @@ export class PlayerPhysics {
 
   /** Immediately refill the hop (energy crystal). */
   refillHop(): void {
+    // Grabbed mid-blink or while slipping off an edge: hang in the air for the follow-up blink.
+    if (this.hopUnlocked && (this.airborne || this.surface === TileType.Void)) {
+      this.hanging = this.surface === TileType.Void || this.airborne;
+      this.coyoteLimit = AIR_CHAIN_GRACE;
+      this.coyote = Math.min(this.coyote, COYOTE_TIME);
+    }
     if (this.hopCooldown > 0) {
       this.hopCooldown = 0;
       this.events.push('hop-ready');
@@ -180,7 +194,11 @@ export class PlayerPhysics {
         this.hopTimer = 0;
         this.coyote = 0;
         this.events.push('land');
-        this.updateSurface(terrain);
+        const s = this.updateSurface(terrain);
+        // Ended over the void with the blink recharged (crystal mid-air): hang for the next one.
+        const chained = this.hanging || this.hopCooldown <= 0;
+        this.hanging = s === TileType.Void && this.hopUnlocked && chained;
+        this.coyoteLimit = this.hanging ? AIR_CHAIN_GRACE : COYOTE_TIME;
       }
       return;
     }
@@ -250,8 +268,9 @@ export class PlayerPhysics {
       this.speed = approach(this.speed, baseSpeed, SPEED_ACCEL * dt);
     }
 
-    this.pos.x += (Math.cos(this.velDir) * this.speed + this.carry.x) * dt;
-    this.pos.y += (Math.sin(this.velDir) * this.speed + this.carry.y) * dt;
+    const drift = this.hanging ? AIR_CHAIN_DRIFT : 1;
+    this.pos.x += (Math.cos(this.velDir) * this.speed * drift + this.carry.x) * dt;
+    this.pos.y += (Math.sin(this.velDir) * this.speed * drift + this.carry.y) * dt;
 
     const before = surface;
     surface = this.updateSurface(terrain);
@@ -262,9 +281,11 @@ export class PlayerPhysics {
     // ---- Edge / coyote ----
     if (surface === TileType.Void) {
       this.coyote += dt;
-      if (this.coyote > COYOTE_TIME) this.events.push('fall');
+      if (this.coyote > this.coyoteLimit) this.events.push('fall');
     } else {
       this.coyote = 0;
+      this.coyoteLimit = COYOTE_TIME;
+      this.hanging = false;
     }
   }
 
@@ -276,6 +297,8 @@ export class PlayerPhysics {
   }
 
   private startHop(): void {
+    this.hanging = false;
+    this.coyoteLimit = COYOTE_TIME;
     this.hopCooldown = HOP_COOLDOWN;
     this.hopTimer = HOP_DASH_TIME;
     this.hopFrom = { ...this.pos };

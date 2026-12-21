@@ -1,4 +1,4 @@
-import { HITBOX_R, VISUAL_R } from '../config/constants';
+import { CRYSTAL_PICKUP_R, HITBOX_R, VISUAL_R } from '../config/constants';
 import { circleSegOverlap, pointInRect } from '../physics/Collision';
 import { PathMotion } from './PathMotion';
 import type { CheckpointDef, EntityConfig, LevelData, Vec2 } from './types';
@@ -228,7 +228,8 @@ export class EntityWorld {
     // Pickups work in the air too (hop to grab a crystal).
     for (const c of this.crystals) {
       if (c.cooldown > 0) continue;
-      if (near(pos, c.cfg.pos, PICKUP_R)) {
+      // Swept test: a blink covers ~0.6 tiles per step.
+      if (circleSegOverlap(c.cfg.pos, CRYSTAL_PICKUP_R, prev, pos)) {
         c.cooldown = c.cfg.respawnTime ?? 3;
         out.push({ kind: 'crystal', at: c.cfg.pos });
       }

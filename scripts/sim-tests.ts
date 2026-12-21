@@ -143,6 +143,25 @@ const sim = (level: LevelData): Sim => {
   check('void: no hop → fall', s.deaths[0] === 'fall');
 }
 
+// ---- Crystal chain is humane: a late second press still chains over a 3-tile void ----
+{
+  const mk = (): Sim => sim(lane(TileType.Ice, [{ type: 'crystal', pos: { x: 16.4, y: 10 } }], (b) => b.rect(15, 7, 17, 12, TileType.Void)));
+  for (const delay of [0.05, 0.3]) {
+    const s = mk();
+    while (s.p.pos.x < 14.6) s.run(FIXED_DT);
+    s.run(FIXED_DT, { hop: true });
+    s.run(delay - FIXED_DT);
+    s.run(FIXED_DT, { hop: true });
+    s.run(0.5);
+    check(`crystal chain: second blink ${delay}s after the first still chains`, s.deaths.length === 0 && s.p.pos.x > 19, `x=${s.p.pos.x.toFixed(2)} ${s.deaths.join(',')}`);
+  }
+  const s = mk();
+  while (s.p.pos.x < 14.6) s.run(FIXED_DT);
+  s.run(FIXED_DT, { hop: true });
+  s.run(1);
+  check('crystal chain: no second blink → still falls after the hang time', s.deaths[0] === 'fall');
+}
+
 // ---- Saw / spike / laser lethal, hop passes the saw ----
 {
   const s = sim(lane(TileType.Ice, [{ type: 'saw', waypoints: [{ x: 12, y: 10 }, { x: 12, y: 10.01 }], speed: 1, radius: 0.45 }]));

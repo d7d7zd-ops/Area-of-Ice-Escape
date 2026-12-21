@@ -25,12 +25,20 @@ export const HOP_DISTANCE = 2.2; // tiles
 export const HOP_COOLDOWN = 2.5; // s
 export const HOP_DASH_TIME = 0.06; // s, visual displacement duration
 /** Hop presses are buffered for this long if they arrive a hair too early. */
-export const HOP_BUFFER = 0.08; // s
+export const HOP_BUFFER = 0.15; // s
 
 // ---- Body / hit detection ----
 export const VISUAL_R = 0.4; // tiles
 export const HITBOX_R = 0.26; // tiles (forgiving, ~65% of the visual)
 export const COYOTE_TIME = 0.06; // s over the void before falling
+/**
+ * Crystal chains: a blink that ends over the void with the hop already recharged (a crystal was
+ * grabbed mid-blink) hangs in the air this long, drifting slowly, so the next blink is humane.
+ */
+export const AIR_CHAIN_GRACE = 0.4; // s
+export const AIR_CHAIN_DRIFT = 0.3; // speed multiplier while hanging
+/** Crystal pickup reach (generous: they are grabbed at blink speed). */
+export const CRYSTAL_PICKUP_R = 0.85; // tiles
 
 // ---- Terrain ----
 export const CRACK_DELAY = 0.35; // s from first touch to collapse

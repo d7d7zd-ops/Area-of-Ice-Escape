@@ -77,15 +77,15 @@ const l8 = (): LevelDef => {
   c.rect(40, 7, 43, 9, TileType.Ice);
   c.lane([{ x: 42, y: 8.5 }, ...eastTurn(48, 8.5)], w);
   c.pad(44, 22, W).lane([{ x: 44, y: 22.5 }, ...westTurn(8, 22.5)], w);
-  // Two mid-air double blinks (4-tile voids).
-  c.rect(33, 21, 36, 24, TileType.Void).add(crystalAt(35.6, 22.5));
-  c.rect(15, 21, 18, 24, TileType.Void).add(crystalAt(17.6, 22.5));
+  // Two mid-air double blinks (3-tile voids: two 2.2 blinks leave ~1.4 tiles of slack).
+  c.rect(34, 21, 36, 24, TileType.Void).add(crystalAt(35.6, 22.5));
+  c.rect(16, 21, 18, 24, TileType.Void).add(crystalAt(17.6, 22.5));
   c.pad(12, 36, E);
-  // Triple blink over a 6-tile void.
+  // Triple blink over a 5-tile void.
   c.lane([{ x: 12, y: 36.5 }, { x: 28, y: 36.5 }], w);
   c.rect(27, 35, 29, 37, TileType.Ice);
-  c.add(crystalAt(31.4, 36.5), crystalAt(33.6, 36.5));
-  c.rect(36, 35, 38, 37, TileType.Ice);
+  c.add(crystalAt(31.3, 36.5), crystalAt(33.3, 36.5));
+  c.rect(35, 35, 38, 37, TileType.Ice);
   c.lane([{ x: 38, y: 36.5 }, { x: 56, y: 36.5 }], w);
   c.finish(56, 35, 59, 38);
   c.star(21.5, 7.4).star(35.6, 21.6).star(32.5, 37.0);
