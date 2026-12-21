@@ -13,7 +13,7 @@ import { LevelManager } from './level/LevelManager';
 import { TileType, type LevelData } from './level/types';
 import { PlayerPhysics, mouseTargetAngle, type SteerInput } from './physics/PlayerPhysics';
 import { ParticleSystem } from './render/ParticleSystem';
-import { Renderer, formatTime, type FrameView } from './render/Renderer';
+import { Renderer, type FrameView } from './render/Renderer';
 
 export type { DeathCause };
 
@@ -60,13 +60,22 @@ export class Game {
   /** Scripted driver (title-screen demo / automated playtests); null = human input. */
   private autopilot: { route: BotRoute; waits: number[]; bot: Bot } | null = null;
   private newBest = false;
+  private ghostEnabled = true;
+  private clearedSent = false;
   private readonly trail = new Trail();
   private hopFlash = 0;
   /** Equipped cosmetics. */
   skin: SkinId = 'frost-cube';
   trailStyle: TrailId = 'ice-mist';
-  /** Called when the player asks for the next level from the clear screen. */
-  onNext: (() => void) | null = null;
+  /** UI hooks. */
+  onCleared: ((r: { time: number; deaths: number; starIds: number[]; newBest: boolean }) => void) | null = null;
+  onDeath: ((cause: DeathCause) => void) | null = null;
+  onMetaKey: ((k: MetaKey) => void) | null = null;
+  /** Called every rendered frame (HUD refresh). */
+  onFrame: (() => void) | null = null;
+  /** Attract-mode demo: silent autopilot; `onDemoEnd` fires when the run ends. */
+  demo = false;
+  onDemoEnd: (() => void) | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -74,10 +83,7 @@ export class Game {
   ) {
     this.renderer = new Renderer(canvas);
     this.input = new InputManager(canvas);
-    this.input.onMetaKey = (k) => this.onMeta(k);
-    canvas.addEventListener('pointerdown', () => {
-      if (this.levels.state === 'cleared' && this.clearedT > 0.6) this.advance();
-    });
+    this.input.onMetaKey = (k) => (this.onMetaKey ? this.onMetaKey(k) : this.onMeta(k));
     this.loop = new GameLoop({
       update: (dt) => this.update(dt),
       render: (alpha, realDt) => this.render(alpha, realDt),
@@ -99,6 +105,7 @@ export class Game {
     this.levels.load(level);
     this.loop.timeScale = opts.timeScale ?? 1;
     this.ghost.load(opts.ghostKey ?? `L${level.id}`);
+    this.ghostEnabled = opts.ghostKey !== '__demo';
     this.player.hopUnlocked = level.unlockHop || this.opts.forceHop;
     this.input.hopEnabled = this.player.hopUnlocked;
     this.restartLevel();
@@ -110,6 +117,7 @@ export class Game {
     this.levels.restart();
     this.ghost.reset();
     this.newBest = false;
+    this.clearedSent = false;
     this.coinsTaken.clear();
     this.particles.clear();
     this.spawnAt();
@@ -125,6 +133,38 @@ export class Game {
     this.particles.puff(this.player.pos.x, this.player.pos.y, 10, '#FFFFFF', 2.2);
   }
 
+  get paused(): boolean {
+    return this.loop.paused;
+  }
+
+  pause(): void {
+    this.loop.paused = true;
+    this.input.releaseAll();
+    sound.stopContinuous();
+  }
+
+  resume(): void {
+    this.loop.paused = false;
+    this.input.flush();
+  }
+
+  /** Run a level as a silent self-driving attract demo. */
+  startDemo(level: LevelData, route: BotRoute, waits: number[]): void {
+    this.demo = true;
+    sound.setHostMuted(true, 'demo');
+    this.setAutopilot(route, waits);
+    this.loadLevel(level, { ghostKey: '__demo' });
+    this.loop.start();
+  }
+
+  stopDemo(): void {
+    if (!this.demo) return;
+    this.demo = false;
+    sound.setHostMuted(false, 'demo');
+    this.setAutopilot(null);
+  }
+
+  /** Fallback meta-key handling when no UI is attached (dev / capture). */
   private onMeta(k: MetaKey): void {
     if (k === 'mute') {
       sound.toggleMute();
@@ -135,14 +175,8 @@ export class Game {
       this.restartLevel();
     } else if (k === 'confirm') {
       if (this.loop.paused) this.loop.paused = false;
-      else if (this.levels.state === 'cleared') this.advance();
+      else if (this.levels.state === 'cleared') this.restartLevel();
     }
-  }
-
-  /** From the clear screen: next level when available, otherwise replay. */
-  private advance(): void {
-    if (this.onNext) this.onNext();
-    else this.restartLevel();
   }
 
   // ------------------------------------------------------------------ simulation
@@ -172,6 +206,17 @@ export class Game {
 
     if (lv.state === 'cleared') {
       this.clearedT += dt;
+      if (!this.clearedSent && this.clearedT > 0.7) {
+        this.clearedSent = true;
+        if (this.demo) this.onDemoEnd?.();
+        else
+          this.onCleared?.({
+            time: lv.time,
+            deaths: lv.deaths,
+            starIds: lv.world.stars.filter((s) => s.taken).map((s) => s.cfg.id),
+            newBest: this.newBest,
+          });
+      }
       lv.tick(dt, false);
       this.input.sample();
       this.player.speed *= Math.exp(-4 * dt);
@@ -186,7 +231,7 @@ export class Game {
     const steer = this.resolveInput();
     const p = this.player;
     simStep(lv, p, steer, dt, this.events);
-    if (lv.timerRunning || this.events.some((e) => e.kind === 'finish')) this.ghost.record(p.pos.x, p.pos.y, p.heading, true);
+    if (this.ghostEnabled && (lv.timerRunning || this.events.some((e) => e.kind === 'finish'))) this.ghost.record(p.pos.x, p.pos.y, p.heading, true);
     for (const ev of this.events) {
       switch (ev.kind) {
         case 'death':
@@ -236,7 +281,7 @@ export class Game {
           this.clearedT = 0;
           sound.stopContinuous();
           sound.victory();
-          this.newBest = this.ghost.finish(lv.time);
+          this.newBest = this.ghostEnabled ? this.ghost.finish(lv.time) : false;
           for (let i = 0; i < 4; i++) this.particles.burstShards(p.pos.x, p.pos.y, ['#FF2E63', '#FFD400', '#5CE1E6', '#FFFFFF'], 10);
           break;
         default:
@@ -356,10 +401,12 @@ export class Game {
     this.pulling = false;
     this.loop.hitstop(DEATH_HITSTOP);
     this.camera.shake(0.22, 0.25);
+    if (this.demo) this.onDemoEnd?.();
+    else this.onDeath?.(cause);
   }
 
   private ghostView(): FrameView['ghost'] {
-    if (this.opts.capture || !this.ghost.hasGhost) return null;
+    if (this.opts.capture || this.demo || !this.ghostEnabled || !this.ghost.hasGhost) return null;
     const f = this.ghost.sample(this.levels.time);
     return f ? { x: f.x, y: f.y, heading: f.a } : null;
   }
@@ -380,22 +427,7 @@ export class Game {
     const dying = lv.state === 'dying';
     const a = Math.min(1, Math.max(0, alpha));
     const pos = { x: lerp(p.prevPos.x, p.pos.x, a), y: lerp(p.prevPos.y, p.pos.y, a) };
-    const capture = this.opts.capture;
-    const touch = this.input.mode === 'touch' && !capture;
-
-    let overlay: FrameView['overlay'] = null;
-    if (lv.state === 'cleared' && !capture) {
-      overlay = {
-        title: 'LEVEL CLEARED!',
-        lines: [
-          `Time ${formatTime(lv.time)}   ·   Deaths ${lv.deaths}   ·   Stars ${lv.world.starsTaken}/${lv.world.stars.length}`,
-          this.newBest ? 'NEW PERSONAL BEST!' : `Best ${this.ghost.bestTime !== null ? formatTime(this.ghost.bestTime) : '--'}   ·   Par ${formatTime(lv.level.parTime)}`,
-          this.onNext ? 'Enter / tap: next level  ·  R: replay' : 'Enter / tap / R: replay',
-        ],
-      };
-    } else if (this.loop.paused) {
-      overlay = { title: 'PAUSED', lines: ['Esc / Enter to resume  ·  R to restart'] };
-    }
+    const touch = this.input.mode === 'touch' && !this.opts.capture && !this.demo && this.input.enabled;
 
     const view: FrameView = {
       level: lv.level,
@@ -418,12 +450,12 @@ export class Game {
       trail: { trail: this.trail, style: this.trailStyle, now: this.simTime },
       coinsTaken: this.coinsTaken,
       ghost: this.ghostView(),
-      hud: { level: lv.level.id, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, show: !capture },
+      hud: { level: lv.level.id, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, show: false },
       touch: {
         hopButton: touch && p.hopUnlocked ? this.input.hopButton : null,
         stick: touch ? this.input.stick : null,
       },
-      overlay,
+      overlay: null,
       debug: this.opts.debug
         ? {
             fps: this.fps,
@@ -433,6 +465,13 @@ export class Game {
       time: this.simTime,
     };
     this.renderer.render(this.camera, view, this.particles);
+    this.onFrame?.();
+  }
+
+  /** Snapshot for the DOM HUD. */
+  get hud(): { id: number; name: string; deaths: number; time: number; stars: number; starsTotal: number } {
+    const lv = this.levels;
+    return { id: lv.level.id, name: lv.level.name, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, starsTotal: lv.world.stars.length };
   }
 }
 

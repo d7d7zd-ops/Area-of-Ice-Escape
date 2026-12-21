@@ -37,9 +37,13 @@ export class InputManager {
   intent = false;
   /** Whether the HOP button should be shown / is hit-testable. */
   hopEnabled = true;
+  /** When false (menus open) gameplay input is ignored; meta keys still fire. */
+  enabled = true;
 
   private mouse: Vec2 | null = null;
   private mouseTravel = 0;
+  /** Mouse travel since the last flush: a deliberate move is needed to leave the spawn. */
+  private intentTravel = 0;
   private keys = new Set<string>();
   private hopQueued = false;
   private hopQueuedForward = false;
@@ -106,8 +110,16 @@ export class InputManager {
     return frame;
   }
 
+  /** Drop all held keys / sticks (used when menus open). */
+  releaseAll(): void {
+    this.keys.clear();
+    this.releaseStick();
+    this.flush();
+  }
+
   /** Discard pending one-shot input (e.g. on respawn / level start). */
   flush(): void {
+    this.intentTravel = 0;
     this.hopQueued = false;
     this.hopQueuedForward = false;
     this.intent = false;
@@ -121,6 +133,7 @@ export class InputManager {
 
   // ---------- Pointer ----------
   private onPointerDown = (e: PointerEvent): void => {
+    if (!this.enabled) return;
     if (e.pointerType === 'touch' || e.pointerType === 'pen') {
       e.preventDefault();
       this.mode = 'touch';
@@ -184,11 +197,10 @@ export class InputManager {
           this.mouseTravel = 0;
           this.intent = true;
         }
-      } else if (this.mode === 'mouse' && moved > 1) {
-        this.intent = true;
+      } else if (this.mode === 'mouse') {
+        this.intentTravel += moved;
+        if (this.intentTravel > 20) this.intent = true;
       }
-    } else if (this.mode !== 'keyboard' && this.mode !== 'touch') {
-      this.intent = true;
     }
     if (this.mode === 'touch' && e.pointerType === 'mouse') this.mode = 'mouse';
   };
@@ -224,9 +236,12 @@ export class InputManager {
       return;
     }
     if (c === 'Enter') {
-      if (!e.repeat) this.onMetaKey?.('confirm');
+      const onButton = !!(e.target as HTMLElement | null)?.closest?.('button');
+      if (!e.repeat && !onButton) this.onMetaKey?.('confirm');
       return;
     }
+    if (!this.enabled) return;
+    if ((e.target as HTMLElement | null)?.closest?.('button, input, select, textarea')) return;
     const steer = c === 'KeyA' || c === 'KeyD' || c === 'ArrowLeft' || c === 'ArrowRight';
     const fwd = c === 'KeyW' || c === 'ArrowUp';
     if (steer || fwd || c === 'Space') {

@@ -20,8 +20,12 @@ export class SoundEngine {
   private rumbleGain: GainNode | null = null;
 
   private userMuted: boolean;
-  /** Muted by the host (ads / tab hidden), independent of the player's setting. */
-  private hostMuted = false;
+  /** Reasons the host has silenced audio (ad, hidden tab, attract demo), independent of the player's setting. */
+  private hostReasons = new Set<string>();
+
+  private get hostMuted(): boolean {
+    return this.hostReasons.size > 0;
+  }
 
   constructor() {
     this.userMuted = Storage.get<boolean>('muted', false);
@@ -47,9 +51,10 @@ export class SoundEngine {
     return this.userMuted;
   }
 
-  /** Host-level mute (ad playing, page hidden). */
-  setHostMuted(m: boolean): void {
-    this.hostMuted = m;
+  /** Host-level mute for a named reason ('ad', 'hidden', 'demo'). */
+  setHostMuted(m: boolean, reason = 'hidden'): void {
+    if (m) this.hostReasons.add(reason);
+    else this.hostReasons.delete(reason);
     this.applyVolume();
   }
 
