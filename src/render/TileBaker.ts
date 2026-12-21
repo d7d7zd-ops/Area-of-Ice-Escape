@@ -227,6 +227,25 @@ export class TileBaker {
     }
     ctx.restore();
 
+    // Rainbow Dream: pastel prismatic bands across the ice (world-anchored, seamless).
+    if (lv.theme === 'rainbow') {
+      ctx.save();
+      ctx.clip(slab);
+      const cols = ['rgba(255,140,190,0.16)', 'rgba(255,230,140,0.16)', 'rgba(150,255,190,0.14)', 'rgba(160,190,255,0.16)'];
+      ctx.lineWidth = 1.1;
+      for (let d = Math.floor((bx0 + by0) / 4.4) * 4.4 - 4.4; d < bx1 + by1; d += 4.4) {
+        cols.forEach((c, i) => {
+          ctx.strokeStyle = c;
+          ctx.beginPath();
+          const o = d + i * 1.1;
+          ctx.moveTo(o - by0, by0);
+          ctx.lineTo(o - by1, by1);
+          ctx.stroke();
+        });
+      }
+      ctx.restore();
+    }
+
     // 5) Material overlays with their own rounded shapes (snow drifts, nitro, curse, finish).
     const overlay = (mat: TileType, fill: () => void, rim: string): void => {
       const path = roundedPath(bx0, by0, bx1, by1, (x, y) => at(x, y) === mat, (x, y) => at(x, y) === mat, 0.3);

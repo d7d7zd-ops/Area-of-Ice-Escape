@@ -17,8 +17,22 @@ export interface LevelRecord {
   plays: number;
 }
 
+export type Mode = 'normal' | 'hard';
+
+export interface ScoreEntry {
+  name: string;
+  /** Levels cleared in the run (0..15). */
+  levels: number;
+  /** Total run time (s). */
+  time: number;
+  date: string;
+}
+
 interface SaveData {
-  v: 1;
+  v: 2;
+  /** One-life leaderboards per world (local top 10). */
+  boards: Record<string, ScoreEntry[]>;
+  playerName: string;
   levels: Record<string, LevelRecord>;
   unlockAll: boolean;
   adUnlocks: string[];
@@ -34,6 +48,7 @@ export interface RunResult {
   time: number;
   deaths: number;
   starIds: number[];
+  mode?: Mode;
 }
 
 export interface RunOutcome {
@@ -52,7 +67,9 @@ export interface RunOutcome {
 }
 
 const fresh = (): SaveData => ({
-  v: 1,
+  v: 2,
+  boards: {},
+  playerName: 'Kitty',
   levels: {},
   unlockAll: false,
   adUnlocks: [],
@@ -84,8 +101,19 @@ export class Progress {
   private d: SaveData;
 
   constructor() {
-    const raw = Storage.get<Partial<SaveData> | null>('save', null);
-    this.d = { ...fresh(), ...(raw && raw.v === 1 ? raw : {}) } as SaveData;
+    const raw = Storage.get<(Partial<Omit<SaveData, 'v'>> & { v?: number }) | null>('save', null);
+    this.d = { ...fresh(), ...(raw ?? {}), v: 2 } as SaveData;
+    if (raw && raw.v === 1) {
+      // v1 had 15 levels with ids 1..15: move their records to the four-world campaign ids.
+      const map: Record<string, number> = { 1: 101, 2: 102, 3: 104, 4: 105, 5: 107, 6: 108, 7: 110, 8: 112, 9: 301, 10: 304, 11: 201, 12: 204, 13: 206, 14: 209, 15: 414 };
+      const levels: Record<string, LevelRecord> = {};
+      for (const [k, r] of Object.entries(raw.levels ?? {})) if (map[k]) levels[map[k]!] = r;
+      this.d.levels = levels;
+      this.d.v = 2;
+      this.d.boards = {};
+      this.d.playerName = 'Kitty';
+      this.save();
+    }
     // The black cat became the hero: saves still on the old default switch over once.
     if (!this.d.hints.includes('cat-hero')) {
       if (this.d.skin === 'frost-cube') this.d.skin = 'black-cat';
@@ -98,23 +126,61 @@ export class Progress {
     Storage.set('save', this.d);
   }
 
-  record(id: number): LevelRecord {
-    return this.d.levels[id] ?? emptyRecord();
+  private key(id: number, mode: Mode): string {
+    return mode === 'hard' ? `${id}h` : `${id}`;
   }
 
-  isUnlocked(id: number): boolean {
-    if (id <= 1 || this.d.unlockAll) return true;
-    return this.record(id - 1).cleared;
+  record(id: number, mode: Mode = 'normal'): LevelRecord {
+    return this.d.levels[this.key(id, mode)] ?? emptyRecord();
   }
 
-  /** Highest unlocked campaign level not yet cleared (or the last one). */
-  nextLevelId(maxId: number): number {
-    for (let id = 1; id <= maxId; id++) if (!this.record(id).cleared && this.isUnlocked(id)) return id;
-    return maxId;
+  get unlockedAll(): boolean {
+    return this.d.unlockAll;
+  }
+
+  /** World 1 is open; each later world opens when the previous world's level 15 is cleared. */
+  isWorldUnlocked(w: number): boolean {
+    return w <= 1 || this.d.unlockAll || this.record((w - 1) * 100 + 15).cleared;
+  }
+
+  /** All 15 Normal levels of the world cleared → Hard mode and One Life open. */
+  isWorldMastered(w: number): boolean {
+    if (this.d.unlockAll) return true;
+    for (let n = 1; n <= 15; n++) if (!this.record(w * 100 + n).cleared) return false;
+    return true;
+  }
+
+  isUnlocked(id: number, mode: Mode = 'normal'): boolean {
+    const w = Math.floor(id / 100);
+    const n = id % 100;
+    if (mode === 'hard' && !this.isWorldMastered(w)) return false;
+    if (!this.isWorldUnlocked(w)) return false;
+    if (this.d.unlockAll || n <= 1) return true;
+    return this.record(id - 1, mode).cleared || this.record(id, mode).cleared;
+  }
+
+  /** First unlocked, uncleared Normal level in campaign order (or the last level). */
+  nextLevelId(ids: number[]): number {
+    for (const id of ids) if (this.isUnlocked(id) && !this.record(id).cleared) return id;
+    return ids[ids.length - 1]!;
+  }
+
+  /** Stars per level are the union over both modes. */
+  starsOf(id: number): number {
+    return new Set([...this.record(id).stars, ...this.record(id, 'hard').stars]).size;
+  }
+
+  worldStars(w: number): number {
+    let n = 0;
+    for (let i = 1; i <= 15; i++) n += this.starsOf(w * 100 + i);
+    return n;
   }
 
   get totalStars(): number {
-    return Object.values(this.d.levels).reduce((n, r) => n + r.stars.length, 0);
+    const ids = new Set(Object.keys(this.d.levels).map((k) => parseInt(k, 10)));
+    let n = 0;
+    for (const id of ids) n += this.starsOf(id);
+    return n;
   }
 
   get totalDeaths(): number {
@@ -135,7 +201,8 @@ export class Progress {
   finishRun(r: RunResult): RunOutcome {
     const beforeSkins = SKINS.filter((s) => this.isSkinUnlocked(s.id)).map((s) => s.id);
     const beforeTrails = TRAILS.filter((t) => this.isTrailUnlocked(t.id)).map((t) => t.id);
-    const rec = { ...this.record(r.level.id) };
+    const mode = r.mode ?? 'normal';
+    const rec = { ...this.record(r.level.id, mode) };
     const earned = medalsFor(r.level, r.time, r.deaths, r.starIds.length);
     const newMedals = earned.filter((m) => !rec.medals.includes(m));
     const firstClear = !rec.cleared;
@@ -147,7 +214,7 @@ export class Progress {
     rec.bestDeaths = rec.bestDeaths === null ? r.deaths : Math.min(rec.bestDeaths, r.deaths);
     rec.medals = MEDAL_ORDER.filter((m) => rec.medals.includes(m) || earned.includes(m));
     rec.stars = [...new Set([...rec.stars, ...r.starIds])].sort();
-    this.d.levels[r.level.id] = rec;
+    this.d.levels[this.key(r.level.id, mode)] = rec;
     this.save();
     return {
       earned,
@@ -213,6 +280,41 @@ export class Progress {
     return true;
   }
 
+  // ---------------------------------------------------------------- one-life leaderboards
+  get playerName(): string {
+    return this.d.playerName || 'Kitty';
+  }
+
+  set playerName(n: string) {
+    this.d.playerName = n.slice(0, 14);
+    this.save();
+  }
+
+  board(world: number): ScoreEntry[] {
+    return (this.d.boards[world] ?? []).slice();
+  }
+
+  /** Insert a One Life result; returns its 1-based rank or 0 if it did not make the top 10. */
+  addScore(world: number, e: Omit<ScoreEntry, 'date'>): number {
+    const list = this.board(world);
+    const entry: ScoreEntry = { ...e, date: new Date().toISOString().slice(0, 10) };
+    list.push(entry);
+    list.sort((a, b) => b.levels - a.levels || a.time - b.time);
+    const top = list.slice(0, 10);
+    this.d.boards[world] = top;
+    this.save();
+    const i = top.indexOf(entry);
+    return i < 0 ? 0 : i + 1;
+  }
+
+  /** Would this result enter the top 10? */
+  qualifies(world: number, levels: number, time: number): boolean {
+    const b = this.board(world);
+    if (b.length < 10) return levels > 0;
+    const last = b[b.length - 1]!;
+    return levels > last.levels || (levels === last.levels && time < last.time);
+  }
+
   // ---------------------------------------------------------------- daily + hints
   dailyBest(date: string): number | null {
     return this.d.daily[date] ?? null;
@@ -244,7 +346,7 @@ export const ruleLabel = (rule: UnlockRule): string => {
     case 'free':
       return 'Free';
     case 'clear':
-      return `Clear Level ${rule.level}`;
+      return `Clear Level ${Math.floor(rule.level / 100)}-${rule.level % 100}`;
     case 'stars':
       return `Collect ${rule.count} ★`;
     case 'ad':

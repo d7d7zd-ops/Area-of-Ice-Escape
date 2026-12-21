@@ -32,6 +32,8 @@ export interface BotStep {
   stop?: boolean;
   /** Default wait for a stop step (seconds). */
   wait?: number;
+  /** This stop is a checkpoint pad (vs. a plain snow rest stop). */
+  cp?: boolean;
 }
 
 
@@ -219,7 +221,7 @@ export const runBot = (
 /** Route index of the k-th stop step. */
 const stopIndex = (route: BotRoute, k: number): number => {
   let n = -1;
-  for (let i = 0; i < route.length; i++) if (route[i]!.stop && ++n === k) return i;
+  for (let i = 0; i < route.length; i++) if (route[i]!.stop && route[i]!.cp !== false && ++n === k) return i;
   return route.length;
 };
 

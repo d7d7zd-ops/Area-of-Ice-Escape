@@ -2,7 +2,7 @@ import { sound } from './audio/SoundEngine';
 import { Game } from './Game';
 import { solveLevel } from './level/Bot';
 import { generateDaily } from './level/DailyGenerator';
-import { campaign, campaignDefs } from './level/levels';
+import { WORLDS, getLevel } from './level/campaign/worlds';
 import { testLab } from './level/levels/testlab';
 import { Progress } from './level/Progress';
 import type { LevelData } from './level/types';
@@ -19,7 +19,7 @@ import { UIManager } from './ui/UIManager';
 const params = new URLSearchParams(window.location.search);
 const flag = (k: string): boolean => params.get(k) === '1' || params.get(k) === 'true';
 
-const allLevels: LevelData[] = [...campaign, testLab];
+const campaignIds = WORLDS.flatMap((w) => w.levels.map((l) => l.id));
 const canvas = document.getElementById('game') as HTMLCanvasElement | null;
 if (!canvas) throw new Error('#game canvas missing');
 
@@ -41,24 +41,26 @@ window.visualViewport?.addEventListener('resize', fit);
 window.addEventListener('orientationchange', () => setTimeout(fit, 120));
 
 const levelParam = params.get('level');
-const requested = levelParam !== null ? allLevels.find((l) => l.id === Number(levelParam)) : undefined;
+const reqId = levelParam !== null ? Number(levelParam) : NaN;
+const requested: LevelData | undefined = reqId === 0 ? testLab : campaignIds.includes(reqId) ? getLevel(reqId).data : undefined;
 
 if (capture) {
   // Store-page capture: pure gameplay, the bot drives for a flawless take.
-  const lv = requested ?? campaign[8]!;
-  game.start(lv, { ghostKey: '__demo' });
-  const def = campaignDefs.find((d) => d.data.id === lv.id);
-  if (def) game.setAutopilot(def.route, solveLevel(def.data, def.route).waits);
+  const id = requested && requested.id !== 0 ? requested.id : 301;
+  const L = getLevel(id);
+  game.start(L.data, { ghostKey: '__demo' });
+  game.setAutopilot(L.route, solveLevel(L.data, L.route).waits);
   game.restartLevel();
 } else {
   const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  const ui = new UIManager({ game, progress, defs: campaignDefs, daily: () => generateDaily(), touch });
+  const ui = new UIManager({ game, progress, daily: () => generateDaily(), touch });
   game.loop.start();
   if (flag('daily')) {
     ui.playDaily();
   } else if (requested) {
     if (requested.id === 0) game.loadLevel(requested);
     else {
+      progress.firstTime(`world-intro-${Math.floor(requested.id / 100)}`);
       if (!progress.isUnlocked(requested.id)) progress.unlockAll();
       ui.playCampaign(requested.id);
     }
@@ -66,8 +68,10 @@ if (capture) {
     ui.showTitle();
   }
   if (flag('auto') && (requested || flag('daily'))) {
-    const def = campaignDefs.find((d) => d.data.id === requested?.id);
-    if (def) game.setAutopilot(def.route, solveLevel(def.data, def.route).waits);
+    if (requested && requested.id !== 0) {
+      const L = getLevel(requested.id);
+      game.setAutopilot(L.route, solveLevel(L.data, L.route).waits);
+    }
     else if (flag('daily')) game.setAutopilot(generateDaily().route);
     game.restartLevel();
   }
@@ -76,8 +80,9 @@ if (capture) {
 // Dev builds self-check every level geometry on boot (tree-shaken from production).
 if (import.meta.env.DEV) {
   void import('./level/LevelValidator').then(({ reportLevels }) => {
-    const errors = reportLevels(allLevels);
-    console.info(`[LevelValidator] checked ${allLevels.length} level(s), ${errors} error(s).`);
+    const all = [...campaignIds.map((i) => getLevel(i).data), testLab];
+    const errors = reportLevels(all);
+    console.info(`[LevelValidator] checked ${all.length} level(s), ${errors} error(s).`);
   });
 }
 

@@ -1,9 +1,9 @@
 import { reportLevels, validateLevel } from '../src/level/LevelValidator';
-import { campaign } from '../src/level/levels';
+import { WORLDS, getLevel } from '../src/level/campaign/worlds';
 import { testLab } from '../src/level/levels/testlab';
 import { generateDaily } from '../src/level/DailyGenerator';
 
-const levels = [...campaign, testLab, generateDaily().level];
+const levels = [...WORLDS.flatMap((w) => w.levels.map((l) => getLevel(l.id).data)), testLab, generateDaily().level];
 const t0 = performance.now();
 const errors = reportLevels(levels, (m) => console.log(m));
 for (const lv of levels) {

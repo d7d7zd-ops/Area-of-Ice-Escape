@@ -92,7 +92,7 @@ export interface LevelData {
   id: number; // 1..15, daily challenge = 999
   chapter: 1 | 2 | 3;
   name: string;
-  theme: 'glacier' | 'rift' | 'magma';
+  theme: 'glacier' | 'rift' | 'magma' | 'fairy' | 'rainbow';
   unlockHop: boolean; // false for L1-L5
   parTime: number; // gold target seconds
   silverMaxDeaths: number; // default 5

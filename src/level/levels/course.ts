@@ -39,7 +39,7 @@ export class Course {
     const cp: CheckpointDef = { id: this.spawn ? this.cps.length + 1 : 0, pos: { x, y }, facing };
     if (!this.spawn) this.spawn = cp;
     else this.cps.push(cp);
-    this.route.push({ to: { x, y }, stop: true });
+    this.route.push({ to: { x, y }, stop: true, cp: true });
     return this;
   }
 

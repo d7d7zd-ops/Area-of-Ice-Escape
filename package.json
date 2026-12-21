@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-ts.mjs scripts/sim-tests.ts",
     "validate": "node scripts/run-ts.mjs scripts/validate.ts",
-    "solve": "node scripts/run-ts.mjs scripts/solve.ts"
+    "solve": "node scripts/run-ts.mjs scripts/solve.ts",
+    "bake": "node scripts/run-ts.mjs scripts/bake-campaign.ts"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

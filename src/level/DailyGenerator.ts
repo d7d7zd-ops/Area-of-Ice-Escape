@@ -139,7 +139,7 @@ const buildCandidate = (seed: number): Omit<DailyChallenge, 'date'> => {
   const chosen: Template[] = [];
   for (let i = 0; i < 4; i++) chosen.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]!);
   const modifier = pick(rng, DAILY_MODIFIERS);
-  const theme = pick(rng, ['glacier', 'rift', 'magma'] as const);
+  const theme = pick(rng, ['glacier', 'magma', 'fairy', 'rainbow'] as const);
   const width = 6 + chosen.reduce((n, t) => n + t.len + 4, 0) + 8;
   const c = new Course({ id: DAILY_LEVEL_ID, chapter: 1, name: 'Daily Drift', theme, unlockHop: true, parTime: 60, width, height: 18 });
   c.pad(4, 8, 0);

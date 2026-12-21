@@ -85,10 +85,16 @@ export interface ThemePalette {
   hazard: string;
 }
 
-export const THEMES: Record<'glacier' | 'rift' | 'magma', ThemePalette> = {
+export type ThemeId = 'glacier' | 'rift' | 'magma' | 'fairy' | 'rainbow';
+
+export const THEMES: Record<ThemeId, ThemePalette> = {
   glacier: { abyss: '#0B1D3A', iceTop: '#5CE1E6', iceSide: '#1E6B8C', hazard: '#FF2E63' },
   rift: { abyss: '#140B2D', iceTop: '#63F5FF', iceSide: '#284B8A', hazard: '#FF1E8E' },
   magma: { abyss: '#1F0B0B', iceTop: '#74EBD5', iceSide: '#2C5364', hazard: '#FF6B00' },
+  /** Spirit Glade: jade crystal ice under a firefly night. */
+  fairy: { abyss: '#08201F', iceTop: '#7CF2C9', iceSide: '#1D6B60', hazard: '#FF4FD8' },
+  /** Rainbow Dream: pastel candy ice in a twilight sky. */
+  rainbow: { abyss: '#33265F', iceTop: '#BFE6FF', iceSide: '#6A58B8', hazard: '#FF3D7F' },
 };
 
 export const TILE_COLORS = {
