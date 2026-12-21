@@ -20,6 +20,9 @@ export const DRIFT_LAG = 0.08; // s
 /** How fast the scalar speed converges to the surface's base speed. */
 export const SPEED_ACCEL = 14; // tiles/s²
 
+/** Turn-rate multiplier on raft decks (rough floe ice): radius 1.24 → 0.62 tiles. */
+export const RAFT_GRIP = 2;
+
 // ---- Hop (micro blink) ----
 export const HOP_DISTANCE = 2.2; // tiles
 export const HOP_COOLDOWN = 2.5; // s

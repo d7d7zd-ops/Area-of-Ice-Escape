@@ -103,6 +103,12 @@ export class UIManager {
     g.onFrame = () => this.updateHud();
     g.onCleared = (r) => this.onCleared(r);
     g.onDemoEnd = () => window.setTimeout(() => this.nextDemo(), 700);
+    // One-time hint the first time the raft auto-orbit engages.
+    g.onFirstRaft = () => {
+      if (!d.progress.firstTime('raft')) return;
+      const touch = g.input.mode === 'touch';
+      this.toast(touch ? 'On a raft: <b>let go</b> to circle the deck — drag off it to leave' : 'On a raft: keep the <b>cursor on the raft</b> to circle — point off it to leave', 5000);
+    };
     g.onMetaKey = (k) => {
       if (k === 'mute') this.toggleMute();
       else if (k === 'pause') this.onEscape();

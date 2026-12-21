@@ -73,6 +73,8 @@ export class Game {
   onMetaKey: ((k: MetaKey) => void) | null = null;
   /** Called every rendered frame (HUD refresh). */
   onFrame: (() => void) | null = null;
+  /** Fires once, the first time the raft auto-orbit engages. */
+  onFirstRaft: (() => void) | null = null;
   /** Attract-mode demo: silent autopilot; `onDemoEnd` fires when the run ends. */
   demo = false;
   onDemoEnd: (() => void) | null = null;
@@ -370,8 +372,24 @@ export class Game {
     }
     const f = this.input.sample();
     let target: number | null = null;
-    if (f.mouseScreen) target = mouseTargetAngle(this.player.pos, this.camera.screenToWorld(f.mouseScreen));
-    else if (f.stickAngle !== null) target = f.stickAngle;
+    const p = this.player;
+    const raft = p.airborne ? null : this.levels.world.raftAt(p.pos.x, p.pos.y);
+    let orbit = false;
+    if (f.mouseScreen) {
+      const aim = this.camera.screenToWorld(f.mouseScreen);
+      target = mouseTargetAngle(p.pos, aim);
+      // Raft assist: cursor kept on the raft you ride → circle its deck automatically.
+      if (raft) {
+        const hx = raft.cfg.size.x / 2 + 0.3;
+        const hy = raft.cfg.size.y / 2 + 0.3;
+        orbit = Math.abs(aim.x - raft.pos.x) <= hx && Math.abs(aim.y - raft.pos.y) <= hy;
+      }
+    } else if (f.stickAngle !== null) target = f.stickAngle;
+    else if (f.mode === 'touch' && raft) orbit = true; // stick released on a raft
+    if (orbit && raft && this.onFirstRaft) {
+      this.onFirstRaft();
+      this.onFirstRaft = null;
+    }
     const intent = this.input.intent;
     this.input.intent = false;
     return {
@@ -381,6 +399,7 @@ export class Game {
       hop: f.hop,
       hopFromForward: f.hopFromForward,
       intent,
+      orbit,
     };
   }
 

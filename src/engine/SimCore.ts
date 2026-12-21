@@ -35,6 +35,7 @@ export const simStep = (lv: LevelManager, p: PlayerPhysics, input: SteerInput, d
   const raft = p.airborne ? null : lv.world.raftAt(p.pos.x, p.pos.y);
   p.carry.x = raft ? raft.vel.x : 0;
   p.carry.y = raft ? raft.vel.y : 0;
+  p.deck = raft ? { x: raft.pos.x, y: raft.pos.y, hx: raft.cfg.size.x / 2, hy: raft.cfg.size.y / 2 } : null;
   p.step(dt, input, lv);
 
   if (!p.spawnHold && (lv.state === 'ready' || !lv.timerRunning)) {

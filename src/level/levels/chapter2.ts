@@ -110,48 +110,49 @@ const l9 = (): LevelDef => {
   const c = new Course({ id: 9, chapter: 2, name: 'Drifting Rafts', theme: 'rift', unlockHop: true, parTime: 46, width: 66, height: 46 });
   const w = 2.2;
   // S1
-  const cy1 = 8.5 - 1.24;
+  const cy1 = 8.5;
   c.pad(4, 8, E).lane([{ x: 4, y: 8.5 }, { x: 14, y: 8.5 }], w);
-  c.rect(12, 7, 14, 9, TileType.Ice);
-  c.add(raft(3.0, { x: 16.5, y: cy1 }, { x: 20.5, y: cy1 }, 4 / 1.4, 0.6, 0.2));
+  // Snow dock: stand still here and step aboard when the raft arrives.
+  c.rect(12, 7, 14, 9, TileType.Snow);
+  c.add(raft(3.0, { x: 16.5, y: cy1 }, { x: 20.5, y: cy1 }, 4 / 1.4, 1.0, 0.2));
   c.go(
     { to: { x: 30, y: 8.5 }, until: (wd, p) => p.pos.x >= raftOf(wd, 0).x - 0.45 && !!wd.raftAt(p.pos.x, p.pos.y) },
-    { spin: -1, until: (wd, p) => raftOf(wd, 0).x > 20.3 && headingNear(p, 0) && p.pos.y > cy1 + 0.8 },
+    { raftOrbit: true, until: (wd, p) => raftOf(wd, 0).x > 20.3 && headingNear(p, 0) },
     { to: { x: 30, y: 8.5 }, until: (_wd, p) => p.pos.x > 24 },
   );
   c.rect(22, 7, 24, 9, TileType.Ice);
   c.lane([{ x: 23, y: 8.5 }, ...eastTurn(50, 8.5)], w);
-  c.star(18.5, cy1 - 1.7);
+  c.star(18.5, cy1 - 2.1);
   // S2
-  const cy2 = 22.5 - 1.24;
+  const cy2 = 22.5;
   c.pad(48, 22, W).lane([{ x: 48, y: 22.5 }, { x: 45, y: 22.5 }], w);
-  c.rect(44, 21, 46, 23, TileType.Ice);
+  c.rect(44, 21, 46, 23, TileType.Snow);
   c.add(raft(2.8, { x: 42.6, y: cy2 }, { x: 33.2, y: cy2 }, 2.5, 0.8, 0.077));
   c.add({ type: 'saw', waypoints: [{ x: 31, y: 19 }, { x: 31, y: 25 }], speed: 2.2, radius: 0.45 });
   c.go(
     { to: { x: 20, y: 22.5 }, until: (wd, p) => p.pos.x <= raftOf(wd, 1).x + 0.45 && !!wd.raftAt(p.pos.x, p.pos.y) },
-    { spin: 1, until: (wd, p) => raftOf(wd, 1).x < 33.4 && headingNear(p, Math.PI) && p.pos.y > cy2 + 0.8 },
+    { raftOrbit: true, until: (wd, p) => raftOf(wd, 1).x < 33.4 && headingNear(p, Math.PI) },
     { to: { x: 20, y: 22.5 }, until: (_wd, p) => p.pos.x < 28 },
   );
   c.rect(27, 21, 29, 23, TileType.Ice);
   c.lane([{ x: 28, y: 22.5 }, ...westTurn(10, 22.5)], w);
-  c.star(37.5, cy2 + 1.3);
+  c.star(37.5, cy2 + 1.1);
   // S3: deck switch
-  const cyA = 36.5 - 1.24;
+  const cyA = 36.5;
   const cyB = cyA + 3;
   c.pad(14, 36, E).lane([{ x: 14, y: 36.5 }, { x: 20, y: 36.5 }], w);
-  c.rect(18, 35, 20, 37, TileType.Ice);
+  c.rect(18, 35, 20, 37, TileType.Snow);
   c.add(raft(3.0, { x: 22.5, y: cyA }, { x: 30.5, y: cyA }, 2.5, 0.6, 0.567), raft(3.0, { x: 30.5, y: cyB }, { x: 38.5, y: cyB }, 2.5, 0.6, 0.067));
   c.go(
     { to: { x: 40, y: 36.5 }, until: (wd, p) => p.pos.x >= raftOf(wd, 2).x - 0.45 && !!wd.raftAt(p.pos.x, p.pos.y) },
-    { spin: -1, until: (wd, p) => raftOf(wd, 2).x > 30.2 && Math.abs(raftOf(wd, 3).x - 30.5) < 0.3 && headingNear(p, Math.PI / 2) },
-    { follow: (wd) => ({ x: raftOf(wd, 3).x - 1.24, y: cyB + 4 }), until: (_wd, p) => p.pos.y >= cyB - 0.42 },
-    { spin: -1, until: (wd, p) => raftOf(wd, 3).x > 38.3 && headingNear(p, 0) && p.pos.y > cyB + 0.8 },
-    { to: { x: 48, y: cyB + 1.24 }, until: (_wd, p) => p.pos.x > 41 },
+    { raftOrbit: true, until: (wd, p) => raftOf(wd, 2).x > 30.2 && Math.abs(raftOf(wd, 3).x - 30.5) < 0.4 && headingNear(p, Math.PI / 2) },
+    { follow: (wd) => ({ x: raftOf(wd, 3).x, y: cyB + 4 }), until: (_wd, p) => p.pos.y >= cyB - 0.6 },
+    { raftOrbit: true, until: (wd, p) => raftOf(wd, 3).x > 38.3 && headingNear(p, 0) },
+    { to: { x: 48, y: cyB }, until: (_wd, p) => p.pos.x > 41 },
   );
-  c.star(30.5, cyB + 2.4);
+  c.star(30.5, cyB + 2.2);
   // S4
-  const y4 = cyB + 1.24;
+  const y4 = cyB;
   c.pad(42, Math.round(y4), E);
   c.lane([{ x: 40, y: y4 }, { x: 62, y: y4 }], w);
   c.paint([{ x: 45, y: y4 }, { x: 57, y: y4 }], 3, TileType.CrackedIce);
@@ -173,14 +174,14 @@ const l10 = (): LevelDef => {
   c.paint(r1.slice(1), 3, TileType.CrackedIce);
   c.gap(22, 6, 1, 0).gap(42, 9.8, 1, -0.1, 1.8);
   // S2: long cramped raft ride, then three crystals in a row.
-  const cy = 22.5 - 1.24;
+  const cy = 22.5;
   c.pad(50, 22, W).lane([{ x: 50, y: 22.5 }, { x: 47, y: 22.5 }], w);
-  c.rect(46, 21, 48, 23, TileType.Ice);
+  c.rect(46, 21, 48, 23, TileType.Snow);
   c.add(raft(2.8, { x: 44.6, y: cy }, { x: 30.4, y: cy }, 2.2, 0.8));
   c.add(hsaw(cy - 2.4, 44, 30, 2.2, 0.5));
   c.go(
     { to: { x: 20, y: 22.5 }, until: (wd, p) => p.pos.x <= raftOf(wd, 0).x + 0.45 && !!wd.raftAt(p.pos.x, p.pos.y) },
-    { spin: 1, until: (wd, p) => raftOf(wd, 0).x < 30.6 && headingNear(p, Math.PI) && p.pos.y > cy + 0.8 },
+    { raftOrbit: true, until: (wd, p) => raftOf(wd, 0).x < 30.6 && headingNear(p, Math.PI) },
     { to: { x: 0, y: 22.5 }, until: (_wd, p) => p.pos.x < 26.5 },
   );
   c.rect(27, 21, 28, 23, TileType.Ice);

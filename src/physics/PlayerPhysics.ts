@@ -14,6 +14,7 @@ import {
   MOUSE_DEADZONE,
   NITRO_SPEED,
   NITRO_TURN_RATE,
+  RAFT_GRIP,
   SNOW_SPEED,
   SPEED_ACCEL,
 } from '../config/constants';
@@ -33,6 +34,19 @@ export interface SteerInput {
   hopFromForward: boolean;
   /** Any intent at all this step (releases the spawn hold). */
   intent: boolean;
+  /**
+   * Raft assist: while standing on a raft, circle the deck automatically (player is not steering
+   * off it — cursor on the deck, stick released, no turn keys).
+   */
+  orbit?: boolean;
+}
+
+/** Axis-aligned raft deck under the skater (centre + half extents). */
+export interface Deck {
+  x: number;
+  y: number;
+  hx: number;
+  hy: number;
 }
 
 export type StepEvent = 'hop' | 'hop-ready' | 'land' | 'leave-snow' | 'fall';
@@ -83,6 +97,10 @@ export class PlayerPhysics {
   turnIntensity = 0;
   /** True while on curse ice. */
   cursed = false;
+  /** Raft deck under the skater this step (set by the sim before step()). */
+  deck: Deck | null = null;
+  /** Current auto-orbit direction (+1 clockwise / -1 counter-clockwise), 0 = not orbiting. */
+  private orbitSign = 0;
 
   readonly events: StepEvent[] = [];
 
@@ -247,17 +265,21 @@ export class PlayerPhysics {
       this.slip = 0;
     } else {
       const nitro = groundForParams === TileType.NitroIce;
-      const turnRate = nitro ? NITRO_TURN_RATE : ICE_TURN_RATE;
+      // Raft decks are rough floe ice: twice the grip, so a full circle fits on the deck.
+      const turnRate = (nitro ? NITRO_TURN_RATE : ICE_TURN_RATE) * (this.deck ? RAFT_GRIP : 1);
       const baseSpeed = (nitro ? NITRO_SPEED : ICE_SPEED) * this.boostMul;
       this.cursed = groundForParams === TileType.CurseIce;
       const inv = this.cursed ? -1 : 1;
       const maxStep = turnRate * dt;
       let turn = 0;
-      if (input.targetAngle !== null) {
+      if (input.orbit && this.deck && !this.cursed) {
+        turn = this.orbitTurn(this.deck, turnRate) * maxStep;
+      } else if (input.targetAngle !== null) {
         turn = clamp(angleDiff(input.targetAngle, this.heading) * inv, -maxStep, maxStep);
       } else if (input.turnAxis !== 0) {
         turn = input.turnAxis * inv * maxStep;
       }
+      if (!(input.orbit && this.deck)) this.orbitSign = 0;
       this.heading = wrapAngle(this.heading + turn);
       this.turnIntensity = Math.abs(turn) / maxStep;
       // Velocity direction trails the facing: drift lag.
@@ -287,6 +309,35 @@ export class PlayerPhysics {
       this.coyoteLimit = COYOTE_TIME;
       this.hanging = false;
     }
+  }
+
+  /**
+   * Auto-orbit on a raft: steer the centre of the tightest turning circle onto the deck centre.
+   * Full lock most of the time; when the circle is off-centre, briefly run straight while the
+   * velocity points toward where the circle should move. Returns -1..1 (fraction of max turn).
+   */
+  private orbitTurn(d: Deck, turnRate: number): number {
+    const R = Math.max(this.speed, 0.1) / turnRate;
+    const vx = Math.cos(this.velDir);
+    const vy = Math.sin(this.velDir);
+    // Turning from straight, the drift lag pushes the circle forward by ~v·lag.
+    const lead = this.turnIntensity < 0.5 ? this.speed * DRIFT_LAG : 0;
+    const centre = (sg: number): { x: number; y: number } => ({
+      x: this.pos.x + vx * lead - sg * vy * R,
+      y: this.pos.y + vy * lead + sg * vx * R,
+    });
+    const err = (sg: number): number => {
+      const c = centre(sg);
+      return Math.hypot(d.x - c.x, d.y - c.y);
+    };
+    if (this.orbitSign === 0) this.orbitSign = err(1) <= err(-1) ? 1 : -1;
+    else if (err(-this.orbitSign) + 0.6 < err(this.orbitSign)) this.orbitSign = -this.orbitSign;
+    const c = centre(this.orbitSign);
+    const ex = d.x - c.x;
+    const ey = d.y - c.y;
+    const e = Math.hypot(ex, ey);
+    if (e > 0.12 && (vx * ex + vy * ey) / e > 0.6) return 0;
+    return this.orbitSign;
   }
 
   private updateSurface(terrain: Terrain): TileType {

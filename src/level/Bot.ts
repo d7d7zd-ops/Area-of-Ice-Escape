@@ -24,6 +24,8 @@ export interface BotStep {
   orbit?: number;
   /** Hold full steering lock (-1 CCW / +1 CW) — the tightest possible circle, e.g. on a raft. */
   spin?: number;
+  /** Use the raft auto-orbit (as a player keeping the cursor on the deck). */
+  raftOrbit?: boolean;
   /** Press hop when this step completes. */
   hop?: boolean;
   /** Stand still at `to` (must be snow) before departing; its wait time is tunable. */
@@ -136,6 +138,10 @@ export class Bot {
         if (st.hop) out.hop = true;
         this.idx++;
         continue;
+      }
+      if (st.raftOrbit) {
+        out.orbit = true;
+        return out;
       }
       if (st.spin) {
         out.turnAxis = st.spin;
