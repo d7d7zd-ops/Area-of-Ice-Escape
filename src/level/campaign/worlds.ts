@@ -3,6 +3,7 @@ import { solveLevel, type BotRoute } from '../Bot';
 import { chapter1Defs } from '../levels/chapter1';
 import { chapter2Defs } from '../levels/chapter2';
 import { chapter3Defs } from '../levels/chapter3';
+import { world1Hand } from '../levels/world1';
 import type { LevelDef } from '../levels/course';
 import type { LevelData } from '../types';
 import { BAKED } from './baked';
@@ -56,8 +57,8 @@ interface GenEntry {
 }
 type Entry = HandEntry | GenEntry;
 
-const hand = (i: number, name?: string): HandEntry => {
-  const def = [...chapter1Defs, ...chapter2Defs, ...chapter3Defs][i - 1]!;
+const hand = (i: number | LevelDef, name?: string): HandEntry => {
+  const def = typeof i === 'number' ? [...chapter1Defs, ...chapter2Defs, ...chapter3Defs][i - 1]! : i;
   return { kind: 'hand', name: name ?? def.data.name, def };
 };
 const gen = (name: string, d: number, mechs: Mech[], extra: Partial<GenEntry> = {}): GenEntry => ({ kind: 'gen', name, d, mechs, ...extra });
@@ -69,19 +70,19 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
     entries: [
       hand(1),
       hand(2),
-      gen('Snowdrift Saws', 0.1, ['saws', 'sweepers'], { hop: false }),
+      hand(world1Hand.snowdriftSaws()),
       hand(3),
       hand(4),
-      gen('Frostbite Bends', 0.25, ['apex', 'spikes', 'sweepers'], { hop: false }),
+      hand(world1Hand.frostbiteBends()),
       hand(5),
       hand(6),
-      gen('Blizzard Gaps', 0.3, ['gaps', 'saws']),
+      gen('Blizzard Gaps', 0.3, ['gaps', 'saws', 'sweepers', 'apex']),
       hand(7),
-      gen('Cracking Pond', 0.35, ['cracked', 'gaps', 'spikes']),
+      gen('Cracking Pond', 0.35, ['cracked', 'spikes', 'air', 'saws']),
       hand(8),
-      gen('Aurora Leap', 0.4, ['air', 'gaps', 'apex']),
-      gen('Whiteout Run', 0.45, ['saws', 'cracked', 'air', 'nitro']),
-      gen("Frost King's Gate", 0.5, ['saws', 'spikes', 'gaps', 'air', 'cracked', 'sweepers'], { rows: 5 }),
+      hand(world1Hand.auroraLeap()),
+      gen('Whiteout Run', 0.45, ['saws', 'cracked', 'air', 'nitro', 'sweepers', 'gaps']),
+      hand(world1Hand.frostKingsGate()),
     ],
   },
   {

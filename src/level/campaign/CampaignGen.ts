@@ -317,21 +317,36 @@ const buildCandidate = (spec: GenSpec, seed: number): LevelDef => {
   const d = spec.difficulty;
   const w = +(3.2 - d * 1.0).toFixed(2);
   const pool = spec.mechs.filter((m) => spec.hop || !T_BY_MECH.get(m)!.needsHop);
-  // Plan rows: 2-3 templates each, cycling through the pool so every mechanic appears.
-  const order = pool.slice().sort(() => rng() - 0.5);
-  let cursor = 0;
+  // Plan rows: 1-2 templates each. Draw from a shuffled bag (reshuffled when empty) so every
+  // mechanic appears, rows don't repeat, and the same template never runs twice in a row.
+  let bag: Mech[] = [];
+  let lastMech: Mech | null = null;
+  const draw = (): Template => {
+    if (!bag.length) bag = pool.slice().sort(() => rng() - 0.5);
+    let i = bag.findIndex((m) => m !== lastMech && !(spec.avalanche && m === 'raft'));
+    if (i < 0) i = 0;
+    const m = bag.splice(i, 1)[0]!;
+    let t = T_BY_MECH.get(m)!;
+    if (spec.avalanche && t.mech === 'raft') t = T_BY_MECH.get('nitro')!;
+    lastMech = t.mech;
+    return t;
+  };
   const rows: Template[][] = [];
   for (let r = 0; r < spec.rows; r++) {
     const row: Template[] = [];
     let len = 0;
     // Keep each checkpoint segment (row + U-turn) under ~78 tiles of ideal path.
     const target = 24 + d * 6;
+    let pending: Template | null = null;
     while (len < target && row.length < 2) {
-      let t = T_BY_MECH.get(order[cursor % order.length]!)!;
-      if (spec.avalanche && t.mech === 'raft') t = T_BY_MECH.get('nitro')!;
-      // A second template only if the row stays short enough (segment ≤ ~78 tiles).
-      if (row.length && len + tLen(t, d) + 2 > 50) break;
-      cursor++;
+      const t = pending ?? draw();
+      pending = null;
+      // A second template only if the row stays short enough.
+      if (row.length && len + tLen(t, d) + 2 > 50) {
+        pending = t;
+        bag.unshift(t.mech);
+        break;
+      }
       row.push(t);
       len += tLen(t, d) + 2;
     }
@@ -365,8 +380,14 @@ const buildCandidate = (spec: GenSpec, seed: number): LevelDef => {
       f.lane([[x, 0], [x + 2, 0]], 2.8);
       x += 2;
     }
-    // Filler to the common row end, then the U-turn (or the finish on the last row).
-    f.lane([[x, 0], [L, 0]], 2.8);
+    // Filler to the common row end: a gentle S-bend instead of a dead straight.
+    const fill = L - x;
+    if (fill > 10) {
+      const a = (rng() < 0.5 ? 1 : -1) * Math.min(2.2, fill / 8);
+      f.lane([[x, 0], [x + fill * 0.3, a], [x + fill * 0.7, -a], [L, 0]], 2.9);
+    } else {
+      f.lane([[x, 0], [L, 0]], 2.8);
+    }
     if (r < spec.rows - 1) {
       const end = f.P(L, 0);
       c.lane(dir > 0 ? eastTurn(end.x, rowY) : westTurn(end.x, rowY), 2.8);

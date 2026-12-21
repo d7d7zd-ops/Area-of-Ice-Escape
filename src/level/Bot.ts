@@ -187,21 +187,21 @@ export const runBot = (
   waits: number[],
   maxTime = 180,
   timeScale = 1,
-  /** Respawn at this stop (0 = spawn) as after a death, instead of a fresh start. */
-  fromStop = 0,
+  /**
+   * Respawn test: play normally until checkpoint `respawnAt` activates, then die on the spot
+   * and respawn there (hazards rewind, unbanked pickups revert) and carry on with
+   * `respawnWait` seconds of waiting on the pad.
+   */
+  respawnAt = 0,
+  respawnWait = 0,
 ): RunResult => {
   const lv = new LevelManager();
   lv.load(level);
   const p = new PlayerPhysics();
   p.hopUnlocked = level.unlockHop;
-  let startIdx = 0;
-  if (fromStop > 0) {
-    for (let k = 0; k < fromStop; k++) lv.skipCheckpoint();
-    startIdx = stopIndex(route, fromStop);
-    lv.respawnReset();
-  }
   p.reset(lv.activeCheckpoint);
-  const bot = new Bot(route, waits, startIdx);
+  let bot = new Bot(route, waits);
+  let respawned = respawnAt <= 0;
   const ev: SimEvent[] = [];
   const path: Vec2[] = [];
   const dt = FIXED_DT * timeScale;
@@ -213,9 +213,23 @@ export const runBot = (
         return { result: 'death', time: lv.time, stopsDone: bot.stopsDone, stars: lv.world.starsTaken, deathCause: e.cause, deathAt: { ...p.pos }, path };
       }
       if (e.kind === 'finish') return { result: 'finish', time: lv.time, stopsDone: bot.stopsDone, stars: lv.world.starsTaken, path };
+      if (e.kind === 'checkpoint' && !respawned && e.cp.id === respawnAt) {
+        respawned = true;
+        lv.respawnReset();
+        p.reset(lv.activeCheckpoint);
+        const w2 = waits.slice();
+        w2[respawnAt] = respawnWait;
+        bot = new Bot(route, w2, stopIndex(route, respawnAt));
+      }
     }
   }
   return { result: 'timeout', time: lv.time, stopsDone: bot.stopsDone, stars: lv.world.starsTaken, deathAt: { ...p.pos }, path };
+};
+
+/** Ordinal (among all stops) of the k-th checkpoint stop. */
+const stopOrdinal = (route: BotRoute, k: number): number => {
+  const idx = stopIndex(route, k);
+  return route.slice(0, idx).filter((s) => s.stop).length;
 };
 
 /** Route index of the k-th stop step. */
@@ -229,16 +243,15 @@ const stopIndex = (route: BotRoute, k: number): number => {
  * Respawn check for levels whose hazards rewind on death (avalanche levels): from a fresh
  * respawn at every checkpoint, the next stop must be reachable after waiting at most `maxWait`.
  */
-export const verifyRespawns = (level: LevelData, route: BotRoute, maxWait = 1.4): { ok: boolean; failedAt: number[] } => {
-  const stops = route.filter((s) => s.stop).length;
+export const verifyRespawns = (level: LevelData, route: BotRoute, maxWait = 1.4, baseWaits: number[] = []): { ok: boolean; failedAt: number[] } => {
+  const cps = route.filter((s) => s.stop && s.cp !== false).length;
   const failedAt: number[] = [];
-  for (let k = 1; k < stops; k++) {
+  const waitsBase = baseWaits.length ? baseWaits : solveLevel(level, route).waits;
+  for (let k = 1; k < cps; k++) {
     let ok = false;
     for (let w = 0; w <= maxWait + 1e-9 && !ok; w += 0.1) {
-      const waits = new Array<number>(stops).fill(0);
-      waits[k] = w;
-      const r = runBot(level, route, waits, 90, 1, k);
-      ok = r.result === 'finish' || r.stopsDone > k + 1;
+      const r = runBot(level, route, waitsBase, 180, 1, k, w);
+      ok = r.result === 'finish' || r.stopsDone > stopOrdinal(route, k) + 1;
     }
     if (!ok) failedAt.push(k);
   }

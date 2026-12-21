@@ -21,7 +21,7 @@ for (const w of WORLDS) {
     const n = solveLevel(L.data, L.route, 8, 1);
     const h = solveLevel(L.data, L.route, 8, L.hardScale);
     let resp = true;
-    if (L.data.entities.some((e) => e.type === 'avalanche')) resp = verifyRespawns(L.data, L.route).ok;
+    if (L.data.entities.some((e) => e.type === 'avalanche')) resp = verifyRespawns(L.data, L.route, 1.4, n.waits).ok;
     const ok = n.ok && h.ok && !errs && resp;
     if (!ok) failures++;
     console.log(
