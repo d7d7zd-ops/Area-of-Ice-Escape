@@ -16,6 +16,9 @@ const rr = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
  */
 export const drawSkin = (ctx: CanvasRenderingContext2D, id: SkinId, s: number, t: number): void => {
   switch (id) {
+    case 'black-cat':
+      drawCat(ctx, s, t);
+      break;
     case 'penguin': {
       ctx.fillStyle = '#1B2238';
       ctx.beginPath();
@@ -178,6 +181,110 @@ export const drawSkin = (ctx: CanvasRenderingContext2D, id: SkinId, s: number, t
       ctx.arc(s * 0.25, -s * 0.19, s * 0.03, 0, Math.PI * 2);
       ctx.arc(s * 0.25, s * 0.15, s * 0.03, 0, Math.PI * 2);
       ctx.fill();
+    }
+  }
+};
+
+/**
+ * Midnight Cat (the hero), seen from above: black fur with a cool rim light so it reads on dark
+ * skies, a red scarf whose tail streams behind, glowing yellow-green eyes and a swaying tail.
+ */
+const drawCat = (ctx: CanvasRenderingContext2D, size: number, t: number): void => {
+  const s = size * 1.18; // a touch larger than the cube so the silhouette reads at speed
+  const rim = '#9FDcff';
+  const fur = '#15151D';
+  const sway = Math.sin(t * 7) * 0.22;
+  // --- tail (behind) ---
+  const tail = (w: number, col: string): void => {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = w;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.42, 0);
+    ctx.quadraticCurveTo(-s * 0.85, s * (0.05 + sway), -s * 0.98, s * (0.32 + sway * 1.4));
+    ctx.stroke();
+  };
+  tail(s * 0.2, rim);
+  tail(s * 0.13, fur);
+  // --- scarf end streaming back ---
+  const flap = Math.sin(t * 11) * 0.06;
+  ctx.fillStyle = '#C21F38';
+  ctx.beginPath();
+  ctx.moveTo(s * 0.1, -s * 0.2);
+  ctx.quadraticCurveTo(-s * 0.25, -s * (0.42 + flap), -s * 0.55, -s * (0.36 - flap));
+  ctx.lineTo(-s * 0.5, -s * (0.24 - flap));
+  ctx.quadraticCurveTo(-s * 0.2, -s * 0.26, s * 0.06, -s * 0.08);
+  ctx.closePath();
+  ctx.fill();
+  // --- body + head silhouettes with rim light ---
+  const silhouette = (pad: number): void => {
+    ctx.beginPath();
+    ctx.ellipse(-s * 0.08, 0, s * 0.42 + pad, s * 0.33 + pad, 0, 0, Math.PI * 2);
+    ctx.moveTo(s * 0.3 + s * 0.29 + pad, 0);
+    ctx.arc(s * 0.3, 0, s * 0.29 + pad, 0, Math.PI * 2);
+    // ears
+    for (const sg of [-1, 1]) {
+      ctx.moveTo(s * 0.2, sg * (s * 0.14));
+      ctx.lineTo(s * 0.36 + pad, sg * (s * 0.42 + pad));
+      ctx.lineTo(s * 0.46, sg * (s * 0.16));
+      ctx.closePath();
+    }
+  };
+  ctx.fillStyle = rim;
+  silhouette(s * 0.04);
+  ctx.fill();
+  ctx.fillStyle = fur;
+  silhouette(0);
+  ctx.fill();
+  // Inner ears
+  ctx.fillStyle = '#5A2A3A';
+  for (const sg of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(s * 0.26, sg * (s * 0.17));
+    ctx.lineTo(s * 0.35, sg * (s * 0.34));
+    ctx.lineTo(s * 0.41, sg * (s * 0.18));
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Back sheen
+  ctx.fillStyle = 'rgba(160,200,255,0.16)';
+  ctx.beginPath();
+  ctx.ellipse(-s * 0.14, -s * 0.1, s * 0.22, s * 0.09, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+  // Scarf band around the neck
+  ctx.strokeStyle = '#E8314A';
+  ctx.lineWidth = s * 0.09;
+  ctx.beginPath();
+  ctx.moveTo(s * 0.08, -s * 0.26);
+  ctx.quadraticCurveTo(s * 0.14, 0, s * 0.08, s * 0.26);
+  ctx.stroke();
+  // Eyes: glowing almonds with slit pupils
+  for (const sg of [-1, 1]) {
+    ctx.fillStyle = '#D7FF4F';
+    ctx.beginPath();
+    ctx.ellipse(s * 0.42, sg * s * 0.11, s * 0.07, s * 0.05, sg * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0A0A0F';
+    ctx.beginPath();
+    ctx.ellipse(s * 0.44, sg * s * 0.11, s * 0.018, s * 0.045, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Nose + whiskers
+  ctx.fillStyle = '#FF8FA3';
+  ctx.beginPath();
+  ctx.moveTo(s * 0.6, 0);
+  ctx.lineTo(s * 0.55, -s * 0.035);
+  ctx.lineTo(s * 0.55, s * 0.035);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(220,235,255,0.75)';
+  ctx.lineWidth = s * 0.018;
+  for (const sg of [-1, 1]) {
+    for (const k of [0, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(s * 0.52, sg * s * (0.06 + k * 0.03));
+      ctx.lineTo(s * 0.74, sg * s * (0.16 + k * 0.1));
+      ctx.stroke();
     }
   }
 };

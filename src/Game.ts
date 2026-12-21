@@ -65,7 +65,7 @@ export class Game {
   private readonly trail = new Trail();
   private hopFlash = 0;
   /** Equipped cosmetics. */
-  skin: SkinId = 'frost-cube';
+  skin: SkinId = 'black-cat';
   trailStyle: TrailId = 'ice-mist';
   /** UI hooks. */
   onCleared: ((r: { time: number; deaths: number; starIds: number[]; newBest: boolean }) => void) | null = null;
@@ -411,7 +411,8 @@ export class Game {
     const p = this.player;
     const pal = THEMES[lv.level.theme];
     const n = 18 + Math.floor(Math.random() * 7);
-    this.particles.burstShards(p.pos.x, p.pos.y, ['#E9FBFF', pal.iceTop, '#FFFFFF', pal.iceSide], n);
+    const shards = this.skin === 'black-cat' ? ['#1B1B26', pal.iceTop, '#FFFFFF', '#E8314A'] : ['#E9FBFF', pal.iceTop, '#FFFFFF', pal.iceSide];
+    this.particles.burstShards(p.pos.x, p.pos.y, shards, n);
     lv.registerDeath();
     sound.crash();
     sound.stopContinuous();

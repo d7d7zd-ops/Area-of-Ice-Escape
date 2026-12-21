@@ -1,6 +1,6 @@
 /** Character skins and ice trails (procedurally drawn; unlock rules evaluated by the save system). */
 
-export type SkinId = 'frost-cube' | 'penguin' | 'cyber-skater' | 'lava-core' | 'golden-crown' | 'phantom-prism';
+export type SkinId = 'black-cat' | 'frost-cube' | 'penguin' | 'cyber-skater' | 'lava-core' | 'golden-crown' | 'phantom-prism';
 export type TrailId = 'ice-mist' | 'neon-cyan' | 'flame' | 'rainbow' | 'pixel-sparks';
 
 export type UnlockRule =
@@ -24,6 +24,7 @@ export interface TrailDef {
 }
 
 export const SKINS: SkinDef[] = [
+  { id: 'black-cat', name: 'Midnight Cat', unlock: { kind: 'free' }, body: '#15151D', accent: '#E8314A' },
   { id: 'frost-cube', name: 'Frost Cube', unlock: { kind: 'free' }, body: '#E9FBFF', accent: '#1E6B8C' },
   { id: 'penguin', name: 'Penguin', unlock: { kind: 'clear', level: 3 }, body: '#1B2238', accent: '#FF9F1C' },
   { id: 'cyber-skater', name: 'Cyber Skater', unlock: { kind: 'stars', count: 10 }, body: '#141428', accent: '#00F0FF' },

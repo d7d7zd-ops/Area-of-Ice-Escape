@@ -56,7 +56,7 @@ const fresh = (): SaveData => ({
   levels: {},
   unlockAll: false,
   adUnlocks: [],
-  skin: 'frost-cube',
+  skin: 'black-cat',
   trail: 'ice-mist',
   daily: {},
   hints: [],
@@ -86,6 +86,12 @@ export class Progress {
   constructor() {
     const raw = Storage.get<Partial<SaveData> | null>('save', null);
     this.d = { ...fresh(), ...(raw && raw.v === 1 ? raw : {}) } as SaveData;
+    // The black cat became the hero: saves still on the old default switch over once.
+    if (!this.d.hints.includes('cat-hero')) {
+      if (this.d.skin === 'frost-cube') this.d.skin = 'black-cat';
+      this.d.hints.push('cat-hero');
+      this.save();
+    }
   }
 
   private save(): void {
@@ -186,7 +192,7 @@ export class Progress {
   }
 
   get skin(): SkinId {
-    return this.isSkinUnlocked(this.d.skin) ? this.d.skin : 'frost-cube';
+    return this.isSkinUnlocked(this.d.skin) ? this.d.skin : 'black-cat';
   }
 
   get trail(): TrailId {
