@@ -21,6 +21,8 @@ export class Background {
   private grad: HTMLCanvasElement | null = null;
   private gradKey = '';
   private motes: Mote[] = [];
+  /** Baked far / near silhouette strips per theme+size. */
+  private layers: { key: string; far: HTMLCanvasElement; near: HTMLCanvasElement } | null = null;
 
   constructor() {
     const rng = mulberry32(1234);
@@ -34,9 +36,40 @@ export class Background {
       this.gradKey = key;
     }
     ctx.drawImage(this.grad!, 0, 0, w, h);
+    if (theme === 'rift') this.aurora(ctx, w, h, cam, time);
+    this.silhouettes(ctx, w, h, theme, cam, time);
     if (theme === 'glacier') this.snow(ctx, w, h, cam, time);
-    else if (theme === 'rift') this.aurora(ctx, w, h, cam, time);
-    else this.embers(ctx, w, h, cam, time);
+    else if (theme === 'magma') this.embers(ctx, w, h, cam, time);
+  }
+
+  /** Two parallax ranges of distant scenery (icebergs / floating isles / volcanoes). */
+  private silhouettes(ctx: CanvasRenderingContext2D, w: number, h: number, theme: Theme, cam: Camera, t: number): void {
+    const key = `${theme}:${w}x${h}`;
+    if (!this.layers || this.layers.key !== key) {
+      this.layers = { key, far: bakeRange(theme, w, h, 0), near: bakeRange(theme, w, h, 1) };
+    }
+    const draw = (img: HTMLCanvasElement, par: number, yOff: number): void => {
+      const iw = img.width; // strip tiles horizontally
+      const off = wrap(-cam.x * cam.scale * par, iw);
+      const y = h - img.height + yOff - Math.max(-40, Math.min(40, cam.y * cam.scale * par * 0.15));
+      ctx.drawImage(img, off - iw, y);
+      ctx.drawImage(img, off, y);
+      if (off + iw < w) ctx.drawImage(img, off + iw, y);
+    };
+    ctx.globalAlpha = 0.7;
+    draw(this.layers.far, 0.05, 30);
+    ctx.globalAlpha = 0.9;
+    draw(this.layers.near, 0.11, 60);
+    ctx.globalAlpha = 1;
+    if (theme === 'magma') {
+      // Lava glow breathing at the horizon.
+      const a = 0.12 + 0.05 * Math.sin(t * 1.3);
+      const g = ctx.createLinearGradient(0, h * 0.75, 0, h);
+      g.addColorStop(0, 'rgba(255,90,0,0)');
+      g.addColorStop(1, `rgba(255,90,0,${a})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, h * 0.75, w, h * 0.25);
+    }
   }
 
   private bakeGradient(w: number, h: number, theme: Theme): HTMLCanvasElement {
@@ -139,3 +172,143 @@ export class Background {
 }
 
 const wrap = (v: number, m: number): number => ((v % m) + m) % m;
+
+/**
+ * Bake one horizontally-tiling strip of scenery (width = 2 × screen so it repeats rarely).
+ * depth 0 = far (dim, small), 1 = nearer (darker, larger).
+ */
+const bakeRange = (theme: Theme, w: number, h: number, depth: 0 | 1): HTMLCanvasElement => {
+  const W = Math.max(512, Math.round(w)) * 2;
+  const H = Math.round(h * (depth ? 0.42 : 0.5));
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d')!;
+  const rng = mulberry32(theme.length * 977 + depth * 131 + 7);
+  const base = THEMES[theme].abyss;
+  // Kept close to the sky colour so the playfield always stays the brightest thing on screen.
+  const body = depth ? shade(base, -0.35) : shade(base, 0.1);
+  const edge = theme === 'magma' ? 'rgba(255,120,40,0.22)' : theme === 'rift' ? 'rgba(160,120,255,0.2)' : 'rgba(170,220,255,0.14)';
+
+  if (theme === 'glacier') {
+    // Jagged ice peaks with snow caps.
+    const n = depth ? 7 : 11;
+    for (let i = 0; i < n; i++) {
+      const cx = ((i + rng() * 0.6) / n) * W;
+      const pw = (depth ? 0.22 : 0.15) * W * (0.6 + rng() * 0.6) * 0.5;
+      const ph = H * (0.45 + rng() * 0.5);
+      const peakX = cx + (rng() - 0.5) * pw * 0.4;
+      // tile horizontally: draw at cx and cx±W
+      for (const sh of [-W, 0, W]) {
+        ctx.fillStyle = body;
+        ctx.beginPath();
+        ctx.moveTo(cx - pw + sh, H);
+        ctx.lineTo(cx - pw * 0.45 + sh, H - ph * 0.55);
+        ctx.lineTo(peakX - pw * 0.12 + sh, H - ph * 0.92);
+        ctx.lineTo(peakX + sh, H - ph);
+        ctx.lineTo(peakX + pw * 0.2 + sh, H - ph * 0.8);
+        ctx.lineTo(cx + pw * 0.55 + sh, H - ph * 0.45);
+        ctx.lineTo(cx + pw + sh, H);
+        ctx.closePath();
+        ctx.fill();
+        // lit face
+        ctx.fillStyle = edge;
+        ctx.beginPath();
+        ctx.moveTo(peakX + sh, H - ph);
+        ctx.lineTo(peakX + pw * 0.2 + sh, H - ph * 0.8);
+        ctx.lineTo(cx + pw * 0.55 + sh, H - ph * 0.45);
+        ctx.lineTo(peakX + pw * 0.05 + sh, H - ph * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        // snow cap
+        ctx.fillStyle = depth ? 'rgba(220,240,255,0.16)' : 'rgba(220,240,255,0.1)';
+        ctx.beginPath();
+        ctx.moveTo(peakX - pw * 0.12 + sh, H - ph * 0.92);
+        ctx.lineTo(peakX + sh, H - ph);
+        ctx.lineTo(peakX + pw * 0.2 + sh, H - ph * 0.8);
+        ctx.lineTo(peakX + pw * 0.05 + sh, H - ph * 0.78);
+        ctx.lineTo(peakX - pw * 0.05 + sh, H - ph * 0.85);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  } else if (theme === 'rift') {
+    // Floating rock isles with glowing crystals.
+    const n = depth ? 5 : 8;
+    for (let i = 0; i < n; i++) {
+      const cx = ((i + rng()) / n) * W;
+      const iw = W * (depth ? 0.07 : 0.045) * (0.7 + rng() * 0.6);
+      const cy = H * (0.25 + rng() * 0.5);
+      for (const sh of [-W, 0, W]) {
+        const x = cx + sh;
+        ctx.fillStyle = body;
+        ctx.beginPath();
+        ctx.moveTo(x - iw, cy);
+        ctx.quadraticCurveTo(x, cy - iw * 0.35, x + iw, cy);
+        ctx.lineTo(x + iw * 0.35, cy + iw * 0.6);
+        ctx.lineTo(x + iw * 0.05, cy + iw * 1.25);
+        ctx.lineTo(x - iw * 0.3, cy + iw * 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = edge;
+        ctx.fillRect(x - iw, cy - 1, iw * 2, 2);
+        // crystals
+        ctx.fillStyle = depth ? 'rgba(99,245,255,0.32)' : 'rgba(99,245,255,0.2)';
+        for (let k = 0; k < 3; k++) {
+          const kx = x + (rng() - 0.5) * iw * 1.2;
+          const kh = iw * (0.25 + rng() * 0.35);
+          ctx.beginPath();
+          ctx.moveTo(kx - kh * 0.18, cy - iw * 0.12);
+          ctx.lineTo(kx, cy - iw * 0.12 - kh);
+          ctx.lineTo(kx + kh * 0.18, cy - iw * 0.12);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+  } else {
+    // Volcanic ridges, one smoking cone with a glowing crater.
+    const step = W / 24;
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    const heights: number[] = [];
+    for (let i = 0; i <= 24; i++) heights.push(H * (0.35 + rng() * (depth ? 0.25 : 0.35)));
+    heights[24] = heights[0]!;
+    heights.forEach((v, i) => ctx.lineTo(i * step, H - v));
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+    // ridge glow
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    heights.forEach((v, i) => (i ? ctx.lineTo(i * step, H - v) : ctx.moveTo(0, H - v)));
+    ctx.stroke();
+    if (!depth) {
+      const vx = W * (0.3 + rng() * 0.4);
+      const vh = H * 0.95;
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.moveTo(vx - W * 0.12, H);
+      ctx.lineTo(vx - W * 0.02, H - vh);
+      ctx.lineTo(vx + W * 0.02, H - vh);
+      ctx.lineTo(vx + W * 0.12, H);
+      ctx.closePath();
+      ctx.fill();
+      const g = ctx.createRadialGradient(vx, H - vh, 0, vx, H - vh, W * 0.05);
+      g.addColorStop(0, 'rgba(255,170,60,0.9)');
+      g.addColorStop(1, 'rgba(255,80,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(vx - W * 0.05, H - vh - W * 0.05, W * 0.1, W * 0.1);
+      // lava streak
+      ctx.strokeStyle = 'rgba(255,110,20,0.55)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(vx + W * 0.005, H - vh);
+      ctx.quadraticCurveTo(vx + W * 0.03, H - vh * 0.5, vx + W * 0.06, H);
+      ctx.stroke();
+    }
+  }
+  return c;
+};

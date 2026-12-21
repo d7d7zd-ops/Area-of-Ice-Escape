@@ -15,31 +15,52 @@ export class EntityRenderer {
       const { x, y } = r.pos;
       const sx = r.cfg.size.x;
       const sy = r.cfg.size.y;
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
-      ctx.fillRect(x - sx / 2 + 0.12, y - sy / 2 + 0.35, sx, sy);
+      const x0 = x - sx / 2;
+      const y0 = y - sy / 2;
+      // Water-ring shadow, thick floe side, bevelled top with frost.
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      rr(ctx, x0 + 0.1, y0 + 0.4, sx, sy, 0.5);
+      ctx.fill();
       ctx.fillStyle = pal.iceSide;
-      ctx.fillRect(x - sx / 2, y + sy / 2 - 0.02, sx, 0.26);
-      ctx.fillStyle = '#9FF3FF';
-      ctx.fillRect(x - sx / 2, y - sy / 2, sx, sy);
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 0.06;
-      ctx.strokeRect(x - sx / 2 + 0.03, y - sy / 2 + 0.03, sx - 0.06, sy - 0.06);
-      // Ripple highlight
-      ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+      rr(ctx, x0, y0 + 0.28, sx, sy, 0.5);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      rr(ctx, x0, y0, sx, sy, 0.5);
+      ctx.fill();
+      ctx.fillStyle = '#A8F4FF';
+      rr(ctx, x0 + 0.05, y0 + 0.08, sx - 0.05, sy - 0.08, 0.46);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 0.05;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(x - sx * 0.3, y - sy * 0.15);
-      ctx.lineTo(x + sx * 0.1, y - sy * 0.3);
+      ctx.moveTo(x - sx * 0.32, y - sy * 0.05);
+      ctx.lineTo(x - sx * 0.05, y - sy * 0.3);
+      ctx.moveTo(x - sx * 0.2, y + sy * 0.1);
+      ctx.lineTo(x - sx * 0.05, y - sy * 0.05);
       ctx.stroke();
+      // Little rope-post corners make it read as a raft.
+      ctx.fillStyle = '#6B4A2B';
+      for (const [cx, cy] of [[x0 + 0.3, y0 + 0.3], [x0 + sx - 0.3, y0 + 0.3], [x0 + 0.3, y0 + sy - 0.3], [x0 + sx - 0.3, y0 + sy - 0.3]]) {
+        ctx.beginPath();
+        ctx.arc(cx!, cy!, 0.08, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     for (const sp of w.spikes) {
       const { x, y } = sp.cfg.pos;
       const r = sp.cfg.radius;
-      // Base plate with vent holes
-      ctx.fillStyle = 'rgba(20,30,50,0.35)';
+      // Steel vent plate with slots
+      ctx.fillStyle = 'rgba(15,25,45,0.55)';
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(160,190,220,0.35)';
+      ctx.lineWidth = 0.04;
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      for (let k = -1; k <= 1; k++) ctx.fillRect(x - r * 0.55, y + k * r * 0.35 - 0.03, r * 1.1, 0.06);
       if (sp.phase === 'telegraph') {
         ctx.strokeStyle = pal.hazard;
         ctx.lineWidth = 0.06;
@@ -104,62 +125,95 @@ export class EntityRenderer {
     for (const s of w.saws) {
       const { x, y } = s.pos;
       const r = s.cfg.radius;
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
-      ctx.ellipse(x, y + 0.15, r, r * 0.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y + 0.16, r, r * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Danger halo
+      ctx.fillStyle = rgbaOf(pal.hazard, 0.18);
+      ctx.beginPath();
+      ctx.arc(x, y - 0.1, r * 1.35, 0, Math.PI * 2);
       ctx.fill();
       ctx.save();
       ctx.translate(x, y - 0.1);
       ctx.rotate(time * 14);
+      // Teeth
       ctx.fillStyle = pal.hazard;
       ctx.beginPath();
-      const teeth = 10;
+      const teeth = 12;
       for (let i = 0; i < teeth * 2; i++) {
         const a = (i / (teeth * 2)) * Math.PI * 2;
-        const rr = i % 2 === 0 ? r : r * 0.78;
-        ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        const rr2 = i % 2 === 0 ? r : r * 0.74;
+        ctx.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2);
       }
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
+      // Steel disc
+      const g = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 0, 0, 0, r * 0.75);
+      g.addColorStop(0, '#FFFFFF');
+      g.addColorStop(0.5, '#C9D3DE');
+      g.addColorStop(1, '#6E7C8C');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
+      ctx.fill();
+      // Motion streaks
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 0.04;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.48, 0, 1.2);
+      ctx.moveTo(Math.cos(Math.PI) * r * 0.48, Math.sin(Math.PI) * r * 0.48);
+      ctx.arc(0, 0, r * 0.48, Math.PI, Math.PI + 1.2);
+      ctx.stroke();
+      ctx.fillStyle = '#39424F';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.16, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
     for (const l of w.lasers) {
       const { x, y } = l.cfg.pivot;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      const flick = 0.85 + 0.15 * Math.sin(time * 40);
       for (const e of l.ends) {
-        ctx.strokeStyle = pal.hazard;
-        ctx.globalAlpha = 0.3 + 0.1 * Math.sin(time * 30);
-        ctx.lineWidth = 0.4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(e.x, e.y);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = 0.16;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(e.x, e.y);
-        ctx.stroke();
-        ctx.strokeStyle = '#FFFFFF';
+        ctx.strokeStyle = rgbaOf(pal.hazard, 0.18 * flick);
+        ctx.lineWidth = 0.55;
+        line(ctx, x, y, e.x, e.y);
+        ctx.strokeStyle = rgbaOf(pal.hazard, 0.75);
+        ctx.lineWidth = 0.18;
+        line(ctx, x, y, e.x, e.y);
+        ctx.strokeStyle = 'rgba(255,255,255,0.95)';
         ctx.lineWidth = 0.06;
+        line(ctx, x, y, e.x, e.y);
+        // End flare
+        ctx.fillStyle = rgbaOf(pal.hazard, 0.5);
         ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(e.x, e.y);
-        ctx.stroke();
+        ctx.arc(e.x, e.y, 0.14 * flick, 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.lineCap = 'butt';
-      ctx.fillStyle = '#2A2F45';
+      ctx.restore();
+      // Emitter: steel ring + glowing core
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
-      ctx.arc(x, y, 0.32, 0, Math.PI * 2);
+      ctx.ellipse(x, y + 0.14, 0.38, 0.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const g = ctx.createRadialGradient(x - 0.1, y - 0.12, 0, x, y, 0.38);
+      g.addColorStop(0, '#9AA6B4');
+      g.addColorStop(1, '#2A2F3D');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, 0.36, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = pal.hazard;
       ctx.beginPath();
-      ctx.arc(x, y, 0.16, 0, Math.PI * 2);
+      ctx.arc(x, y, 0.17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.arc(x - 0.05, y - 0.05, 0.06, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -211,28 +265,45 @@ export class EntityRenderer {
     for (const c of w.crystals) {
       const { x, y } = c.cfg.pos;
       if (c.cooldown > 0) {
-        ctx.strokeStyle = 'rgba(255,92,240,0.3)';
-        ctx.lineWidth = 0.04;
+        ctx.strokeStyle = 'rgba(255,92,240,0.35)';
+        ctx.lineWidth = 0.05;
         ctx.beginPath();
         ctx.arc(x, y, 0.3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - c.cooldown / (c.cfg.respawnTime ?? 3)));
         ctx.stroke();
         continue;
       }
-      ctx.fillStyle = '#FF5CF0';
+      const yy = y - 0.15 + bob;
+      const halo = ctx.createRadialGradient(x, yy, 0, x, yy, 0.7);
+      halo.addColorStop(0, 'rgba(255,120,245,0.45)');
+      halo.addColorStop(1, 'rgba(255,120,245,0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(x - 0.7, yy - 0.7, 1.4, 1.4);
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
       ctx.beginPath();
-      ctx.moveTo(x, y - 0.42 + bob);
-      ctx.lineTo(x + 0.24, y - 0.1 + bob);
-      ctx.lineTo(x, y + 0.22 + bob);
-      ctx.lineTo(x - 0.24, y - 0.1 + bob);
-      ctx.closePath();
+      ctx.ellipse(x, y + 0.2, 0.18, 0.07, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#FFD6FA';
+      // Faceted gem
+      const facet = (pts: number[], col: string): void => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        for (let i = 0; i < pts.length; i += 2) ctx.lineTo(x + pts[i]!, yy + pts[i + 1]!);
+        ctx.closePath();
+        ctx.fill();
+      };
+      facet([0, -0.32, 0.22, -0.02, 0, 0.3, -0.22, -0.02], '#E64BD8');
+      facet([0, -0.32, 0.22, -0.02, 0, 0.02], '#FF8DF3');
+      facet([0, -0.32, -0.22, -0.02, 0, 0.02], '#FFC6FA');
+      facet([-0.22, -0.02, 0, 0.3, 0, 0.02], '#B12FA6');
+      // Twinkle
+      const tw = Math.max(0, Math.sin(time * 3 + x));
+      ctx.strokeStyle = `rgba(255,255,255,${tw})`;
+      ctx.lineWidth = 0.03;
       ctx.beginPath();
-      ctx.moveTo(x, y - 0.42 + bob);
-      ctx.lineTo(x + 0.24, y - 0.1 + bob);
-      ctx.lineTo(x, y - 0.1 + bob);
-      ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(x + 0.18, yy - 0.3);
+      ctx.lineTo(x + 0.18, yy - 0.14);
+      ctx.moveTo(x + 0.1, yy - 0.22);
+      ctx.lineTo(x + 0.26, yy - 0.22);
+      ctx.stroke();
     }
 
     for (const k of w.keys) {
@@ -252,12 +323,33 @@ export class EntityRenderer {
     for (const s of w.stars) {
       if (s.taken) continue;
       const { x, y } = s.cfg.pos;
-      drawStar(ctx, x, y - 0.15 + bob, 0.36, 0.16, time * 1.5);
-      ctx.fillStyle = '#FFD400';
+      const yy = y - 0.15 + bob;
+      const halo = ctx.createRadialGradient(x, yy, 0, x, yy, 0.75);
+      halo.addColorStop(0, 'rgba(255,220,60,0.45)');
+      halo.addColorStop(1, 'rgba(255,220,60,0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(x - 0.75, yy - 0.75, 1.5, 1.5);
+      const spin = Math.sin(time * 2.2) * 0.25;
+      ctx.save();
+      ctx.translate(x, yy);
+      ctx.scale(1, 1);
+      ctx.rotate(spin);
+      drawStar(ctx, 0, 0, 0.4, 0.18, 0);
+      ctx.fillStyle = '#FFB800';
+      ctx.fill();
+      drawStar(ctx, -0.02, -0.03, 0.33, 0.15, 0);
+      ctx.fillStyle = '#FFE14D';
       ctx.fill();
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 0.04;
+      ctx.lineWidth = 0.05;
+      drawStar(ctx, 0, 0, 0.4, 0.18, 0);
       ctx.stroke();
+      // Cute shine
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath();
+      ctx.ellipse(-0.1, -0.12, 0.06, 0.035, -0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
   }
 
@@ -296,6 +388,28 @@ export class EntityRenderer {
     }
   }
 }
+
+const rr = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void => {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+};
+
+const line = (ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number): void => {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+};
+
+const rgbaOf = (hex: string, a: number): string => {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
 
 /** Draw cracks on a cracked-ice tile. */
 export const drawCrackPattern = (ctx: CanvasRenderingContext2D, x: number, y: number, severity: number): void => {

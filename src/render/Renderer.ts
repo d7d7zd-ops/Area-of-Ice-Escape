@@ -14,6 +14,18 @@ import { CRACK_DELAY, CRACK_RESTORE } from '../config/constants';
 import { EntityRenderer, drawCrackPattern } from './EntityRenderer';
 import type { ParticleSystem } from './ParticleSystem';
 
+/** World-space feedback effect. */
+export interface FxItem {
+  kind: 'ring' | 'text';
+  x: number;
+  y: number;
+  age: number;
+  life: number;
+  color: string;
+  text?: string;
+  size?: number;
+}
+
 /** Everything the renderer needs for one frame (interpolated already). */
 export interface FrameView {
   level: LevelData;
@@ -38,6 +50,9 @@ export interface FrameView {
     roll: number;
   };
   trail: { trail: Trail; style: TrailId; now: number };
+  fx: readonly FxItem[];
+  /** 0..1 full-screen flash (death). */
+  flash: number;
   coinsTaken: ReadonlySet<number>;
   /** Personal-best ghost pose, if any. */
   ghost: { x: number; y: number; heading: number } | null;
@@ -114,10 +129,18 @@ export class Renderer {
     this.drawParticles(particles);
     this.drawGhost(view);
     this.drawPlayer(view);
+    this.drawFx(view);
     this.ents.drawAvalanches(view.world, view.time);
 
     // Screen-space UI.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (view.flash > 0) {
+      const g = ctx.createRadialGradient(this.w / 2, this.h / 2, Math.min(this.w, this.h) * 0.2, this.w / 2, this.h / 2, Math.max(this.w, this.h) * 0.7);
+      g.addColorStop(0, `rgba(200,240,255,${0.08 * view.flash})`);
+      g.addColorStop(1, `rgba(200,240,255,${0.45 * view.flash})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, this.w, this.h);
+    }
     if (view.hud.show) this.drawHud(view);
     this.drawTouch(view);
     if (view.overlay) this.drawOverlay(view.overlay);
@@ -192,14 +215,17 @@ export class Renderer {
             wg.addColorStop(0, shade(pal.iceSide, 0.2));
             wg.addColorStop(1, shade(pal.iceSide, -0.4));
             ctx.fillStyle = wg;
-            ctx.fillRect(x + jx, y + 1 + jy, 1.002, SLAB_DEPTH);
+            ctx.fillRect(x + jx + 0.035, y + 0.8 + jy, 0.93, SLAB_DEPTH + 0.17);
           }
+          // Each thin-ice tile is its own little plate: inset, rounded, cracked.
+          const px0 = x + jx + 0.035;
+          const py0 = y + jy + 0.035;
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          roundRect(ctx, px0, py0, 0.93, 0.93, 0.14);
+          ctx.fill();
           ctx.fillStyle = c ? shade(TILE_COLORS.cracked, -0.28 * sev) : TILE_COLORS.cracked;
-          ctx.fillRect(x + jx, y + jy, 1.002, 1.002);
-          if (!solidAt(x, y - 1)) {
-            ctx.fillStyle = 'rgba(255,255,255,0.85)';
-            ctx.fillRect(x + jx, y + jy, 1.002, 0.05);
-          }
+          roundRect(ctx, px0 + 0.03, py0 + 0.05, 0.9, 0.88, 0.12);
+          ctx.fill();
           drawCrackPattern(ctx, x + jx, y + jy, sev);
         }
       }
@@ -223,23 +249,82 @@ export class Renderer {
   private drawCheckpoints(view: FrameView): void {
     const ctx = this.ctx;
     const cps = [view.level.spawn, ...view.level.checkpoints];
+    const t = view.time;
     for (const cp of cps) {
       const active = cp.id === view.activeCheckpointId;
-      ctx.strokeStyle = active ? '#33E1FF' : 'rgba(30,60,90,0.35)';
-      ctx.lineWidth = 0.08;
+      const { x, y } = cp.pos;
+      // Soft glowing ring painted on the snow.
+      ctx.strokeStyle = active ? `rgba(51,225,255,${0.55 + 0.25 * Math.sin(t * 3)})` : 'rgba(120,150,180,0.35)';
+      ctx.lineWidth = 0.09;
+      ctx.setLineDash([0.32, 0.18]);
+      ctx.lineDashOffset = active ? -t * 0.6 : 0;
       ctx.beginPath();
-      ctx.arc(cp.pos.x, cp.pos.y, 1.1, 0, Math.PI * 2);
+      ctx.arc(x, y, 1.1, 0, Math.PI * 2);
       ctx.stroke();
-      // Flag
-      ctx.fillStyle = '#4A5A6A';
-      ctx.fillRect(cp.pos.x + 1.25, cp.pos.y - 1.6, 0.08, 1.4);
-      ctx.fillStyle = active ? '#33E1FF' : '#8899AA';
+      ctx.setLineDash([]);
+      // Flag pole with a waving pennant.
+      const px = x + 1.25;
+      const py = y - 0.2;
+      ctx.fillStyle = 'rgba(0,0,0,0.2)';
       ctx.beginPath();
-      ctx.moveTo(cp.pos.x + 1.33, cp.pos.y - 1.6);
-      ctx.lineTo(cp.pos.x + 1.95, cp.pos.y - 1.38);
-      ctx.lineTo(cp.pos.x + 1.33, cp.pos.y - 1.16);
+      ctx.ellipse(px + 0.05, py + 0.05, 0.16, 0.06, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = '#5B6B7C';
+      ctx.fillRect(px - 0.035, py - 1.45, 0.07, 1.45);
+      ctx.fillStyle = '#E6EEF6';
+      ctx.beginPath();
+      ctx.arc(px, py - 1.47, 0.06, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = active ? '#33E1FF' : '#9AA8B8';
+      ctx.beginPath();
+      ctx.moveTo(px + 0.03, py - 1.42);
+      const segs = 6;
+      for (let k = 1; k <= segs; k++) {
+        const u = k / segs;
+        ctx.lineTo(px + 0.03 + u * 0.72, py - 1.42 + u * 0.22 + Math.sin(t * 6 - u * 4) * 0.05 * u);
+      }
+      for (let k = segs; k >= 0; k--) {
+        const u = k / segs;
+        ctx.lineTo(px + 0.03 + u * 0.72, py - 1.0 - u * 0.2 + Math.sin(t * 6 - u * 4) * 0.05 * u);
+      }
+      ctx.closePath();
+      ctx.fill();
+      if (active) {
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.beginPath();
+        ctx.arc(px + 0.3, py - 1.22, 0.07, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
+  }
+
+  /** Short-lived world-space feedback: rings and floating labels. */
+  private drawFx(view: FrameView): void {
+    const ctx = this.ctx;
+    for (const f of view.fx) {
+      const k = f.age / f.life;
+      if (k >= 1) continue;
+      if (f.kind === 'ring') {
+        ctx.strokeStyle = f.color;
+        ctx.globalAlpha = 1 - k;
+        ctx.lineWidth = 0.12 * (1 - k) + 0.02;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, 0.3 + k * (f.size ?? 1.4), 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.globalAlpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+        ctx.font = `900 ${f.size ?? 0.5}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const yy = f.y - 0.6 - k * 0.9;
+        ctx.lineWidth = 0.1;
+        ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+        ctx.strokeText(f.text ?? '', f.x, yy);
+        ctx.fillStyle = f.color;
+        ctx.fillText(f.text ?? '', f.x, yy);
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
   private drawParticles(ps: ParticleSystem): void {

@@ -13,7 +13,7 @@ import { LevelManager } from './level/LevelManager';
 import { TileType, type LevelData } from './level/types';
 import { PlayerPhysics, mouseTargetAngle, type SteerInput } from './physics/PlayerPhysics';
 import { ParticleSystem } from './render/ParticleSystem';
-import { Renderer, type FrameView } from './render/Renderer';
+import { Renderer, type FrameView, type FxItem } from './render/Renderer';
 
 export type { DeathCause };
 
@@ -64,6 +64,8 @@ export class Game {
   private clearedSent = false;
   private readonly trail = new Trail();
   private hopFlash = 0;
+  private readonly fx: FxItem[] = [];
+  private flash = 0;
   /** Cat pose: curls into a ball while sliding on ice, uncurls on snow. */
   private curl = 0;
   private roll = 0;
@@ -125,6 +127,7 @@ export class Game {
     this.clearedSent = false;
     this.coinsTaken.clear();
     this.particles.clear();
+    this.fx.length = 0;
     this.spawnAt();
     this.camera.snap(this.levels.activeCheckpoint.pos);
     this.loop.paused = false;
@@ -270,6 +273,7 @@ export class Game {
         case 'crystal':
           sound.crystal();
           this.particles.puff(ev.at.x, ev.at.y, 12, '#FF5CF0', 3);
+          this.addFx('ring', ev.at.x, ev.at.y, '#FF8DF3', 0.45, undefined, 1.2);
           break;
         case 'key':
           sound.key();
@@ -278,17 +282,22 @@ export class Game {
         case 'star':
           sound.star();
           this.particles.burstShards(ev.at.x, ev.at.y, ['#FFD400', '#FFF3A0'], 10);
+          this.addFx('ring', ev.at.x, ev.at.y, '#FFE14D', 0.5, undefined, 1.6);
+          this.addFx('text', ev.at.x, ev.at.y, '#FFE14D', 1.0, '+★', 0.6);
           break;
         case 'checkpoint':
           sound.checkpoint();
           this.particles.puff(p.pos.x, p.pos.y, 14, '#33E1FF', 3);
+          this.addFx('ring', ev.cp.pos.x, ev.cp.pos.y, '#33E1FF', 0.6, undefined, 2.2);
+          this.addFx('text', ev.cp.pos.x, ev.cp.pos.y - 0.6, '#BFF6FF', 1.1, 'CHECKPOINT', 0.42);
           break;
         case 'finish':
           this.clearedT = 0;
           sound.stopContinuous();
           sound.victory();
           this.newBest = this.ghostEnabled ? this.ghost.finish(lv.time) : false;
-          for (let i = 0; i < 4; i++) this.particles.burstShards(p.pos.x, p.pos.y, ['#FF2E63', '#FFD400', '#5CE1E6', '#FFFFFF'], 10);
+          for (let i = 0; i < 7; i++) this.particles.burstShards(p.pos.x, p.pos.y, ['#FF2E63', '#FFD400', '#5CE1E6', '#FFFFFF', '#A855F7', '#7CFF6B'], 10);
+          this.addFx('ring', p.pos.x, p.pos.y, '#FFFFFF', 0.7, undefined, 3);
           break;
         default:
           break;
@@ -369,6 +378,11 @@ export class Game {
     sound.updateRumble(rumble);
   }
 
+  private addFx(kind: FxItem['kind'], x: number, y: number, color: string, life: number, text?: string, size?: number): void {
+    if (this.fx.length > 24) this.fx.shift();
+    this.fx.push({ kind, x, y, age: 0, life, color, ...(text !== undefined ? { text } : {}), ...(size !== undefined ? { size } : {}) });
+  }
+
   /** Hand the controls to a route-following bot (or back to the player with null). */
   setAutopilot(route: BotRoute | null, waits: number[] = []): void {
     this.autopilot = route ? { route, waits, bot: new Bot(route, waits) } : null;
@@ -430,6 +444,7 @@ export class Game {
     this.pulling = false;
     this.loop.hitstop(DEATH_HITSTOP);
     this.camera.shake(0.22, 0.25);
+    this.flash = 1;
     if (this.demo) this.onDemoEnd?.();
     else this.onDeath?.(cause);
   }
@@ -451,6 +466,9 @@ export class Game {
       this.governQuality();
     }
     this.camera.tick(realDt);
+    for (const f of this.fx) f.age += realDt;
+    while (this.fx.length && this.fx[0]!.age > this.fx[0]!.life) this.fx.shift();
+    if (this.flash > 0) this.flash = Math.max(0, this.flash - realDt * 5);
     const p = this.player;
     const lv = this.levels;
     const dying = lv.state === 'dying';
@@ -480,6 +498,8 @@ export class Game {
       },
       trail: { trail: this.trail, style: this.trailStyle, now: this.simTime },
       coinsTaken: this.coinsTaken,
+      fx: this.fx,
+      flash: this.demo ? 0 : this.flash,
       ghost: this.ghostView(),
       hud: { level: lv.level.id, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, show: false },
       touch: {

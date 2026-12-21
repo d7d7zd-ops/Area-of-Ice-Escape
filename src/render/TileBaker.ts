@@ -6,7 +6,6 @@ import { shade } from './color';
 const CHUNK = 8;
 /** Floating-slab side-wall depth and drop-shadow reach, in tiles. */
 export const SLAB_DEPTH = 0.3;
-const SHADOW_REACH = 0.55;
 /** Upper bound on baked pixels per tile (memory guard on high-DPR screens). */
 const MAX_BAKE_PX = 96;
 /** Maximum cached chunks (LRU). */
@@ -109,162 +108,263 @@ export class TileBaker {
     ctx.translate(-cx * CHUNK + 1, -cy * CHUNK + 1);
     const g = lv.grid;
     const at = (x: number, y: number): TileType => g[y]?.[x] ?? TileType.Void;
-    const solid = (x: number, y: number): boolean => at(x, y) !== TileType.Void;
     const x0 = cx * CHUNK - 1;
     const y0 = cy * CHUNK - 1;
     const N = CHUNK + 2;
     const onePx = 1 / px;
+    // Shapes are built over the chunk plus a 2-tile apron so rounding is consistent at seams.
+    const bx0 = x0 - 1;
+    const by0 = y0 - 1;
+    const bx1 = x0 + N + 1;
+    const by1 = y0 + N + 1;
+    const isStatic = (x: number, y: number): boolean => {
+      const t = at(x, y);
+      return t !== TileType.Void && !isDynamicTile(t);
+    };
+    // Cracked ice counts as ground for rounding, so neighbours don't bevel toward it.
+    const ground = (x: number, y: number): boolean => at(x, y) !== TileType.Void;
+    const slab = roundedPath(bx0, by0, bx1, by1, isStatic, ground, 0.34);
 
-    // 1) Drop shadows + side walls (only into void below a solid tile).
-    for (let y = y0; y < y0 + N; y++) {
-      for (let x = x0; x < x0 + N; x++) {
-        const t = at(x, y);
-        if (t === TileType.Void || isDynamicTile(t) || solid(x, y + 1)) continue;
-        const sg = ctx.createLinearGradient(0, y + 1 + SLAB_DEPTH, 0, y + 1 + SLAB_DEPTH + SHADOW_REACH);
-        sg.addColorStop(0, 'rgba(0,0,0,0.35)');
-        sg.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = sg;
-        ctx.fillRect(x - 0.08, y + 1 + SLAB_DEPTH, 1.16, SHADOW_REACH);
-        const side = t === TileType.Snow ? TILE_COLORS.snowSide : sideColor(t, pal);
-        const wg = ctx.createLinearGradient(0, y + 1, 0, y + 1 + SLAB_DEPTH);
-        wg.addColorStop(0, side);
-        wg.addColorStop(1, shade(side, -0.45));
-        ctx.fillStyle = wg;
-        ctx.fillRect(x, y + 1, 1 + onePx, SLAB_DEPTH);
-        // Vertical ice striations on the wall.
-        ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    // 1) Soft drop shadow cast into the abyss (stacked offset fills, no blur filter needed).
+    ctx.save();
+    for (let k = 0; k < 5; k++) {
+      ctx.globalAlpha = 0.07;
+      ctx.translate(0.03, 0.12);
+      ctx.fillStyle = '#000';
+      ctx.fill(slab);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+
+    // 2) Extruded side walls: the whole slab outline swept downward, dark at the base.
+    const sideBase = pal.iceSide;
+    const layers = Math.max(4, Math.round(SLAB_DEPTH * px * 0.5));
+    for (let k = layers; k >= 1; k--) {
+      const f = k / layers;
+      ctx.save();
+      ctx.translate(0, SLAB_DEPTH * f);
+      ctx.fillStyle = shade(sideBase, -0.55 * f);
+      ctx.fill(slab);
+      ctx.restore();
+    }
+    // Snow / special materials tint their own walls.
+    for (const [mat, col] of [
+      [TileType.Snow, TILE_COLORS.snowSide],
+      [TileType.NitroIce, '#0E4C99'],
+      [TileType.CurseIce, '#5B2391'],
+      [TileType.Finish, '#7A1430'],
+    ] as const) {
+      const path = roundedPath(bx0, by0, bx1, by1, (x, y) => at(x, y) === mat, ground, 0.34);
+      for (let k = layers; k >= 1; k--) {
+        const f = k / layers;
+        ctx.save();
+        ctx.translate(0, SLAB_DEPTH * f);
+        ctx.fillStyle = shade(col, -0.5 * f);
+        ctx.fill(path);
+        ctx.restore();
+      }
+    }
+    // Thin bright lip where the wall meets the top.
+    ctx.save();
+    ctx.translate(0, 0.05);
+    ctx.fillStyle = shade(pal.iceSide, 0.35);
+    ctx.fill(slab);
+    ctx.restore();
+
+    // 3) Top faces: ice base with a bevel highlight on the upper-left rims.
+    ctx.save();
+    ctx.clip(slab);
+    ctx.fillStyle = shade(pal.iceTop, 0.55);
+    ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+    ctx.translate(0.05, 0.08);
+    ctx.fillStyle = pal.iceTop;
+    ctx.fill(slab);
+    ctx.restore();
+
+    // 4) Frosted texture clipped to the ice: big soft clouds, glints and speckles.
+    ctx.save();
+    ctx.clip(slab);
+    for (let y = by0; y < by1; y++) {
+      for (let x = bx0; x < bx1; x++) {
+        if (!isStatic(x, y)) continue;
         const r = hash(x, y);
-        ctx.fillRect(x + 0.15 + r * 0.5, y + 1, 0.05, SLAB_DEPTH * 0.8);
-        // Wall ends get a darker vertical edge where the slab stops.
-        if (!solid(x - 1, y) || solid(x - 1, y + 1)) {
-          ctx.fillStyle = 'rgba(0,0,0,0.18)';
-          ctx.fillRect(x, y + 1, 0.06, SLAB_DEPTH);
+        if (r < 0.18) {
+          const gx = x + hash(x + 7, y) ;
+          const gy = y + hash(x, y + 7);
+          const rg = ctx.createRadialGradient(gx, gy, 0, gx, gy, 1.0);
+          rg.addColorStop(0, 'rgba(255,255,255,0.16)');
+          rg.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = rg;
+          ctx.fillRect(gx - 1, gy - 1, 2, 2);
+        } else if (r > 0.86) {
+          const gx = x + 0.2 + hash(x + 3, y) * 0.5;
+          const gy = y + 0.2 + hash(x, y + 3) * 0.5;
+          const rg = ctx.createRadialGradient(gx, gy, 0, gx, gy, 0.95);
+          rg.addColorStop(0, 'rgba(0,40,80,0.07)');
+          rg.addColorStop(1, 'rgba(0,40,80,0)');
+          ctx.fillStyle = rg;
+          ctx.fillRect(gx - 0.95, gy - 0.95, 1.9, 1.9);
         }
-        if (!solid(x + 1, y) || solid(x + 1, y + 1)) {
-          ctx.fillStyle = 'rgba(0,0,0,0.25)';
-          ctx.fillRect(x + 1 - 0.06, y + 1, 0.06, SLAB_DEPTH);
+        if (r > 0.6 && r < 0.72) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+          ctx.lineWidth = 0.035;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          const o = hash(x + 1, y + 2) * 0.5;
+          ctx.moveTo(x + o, y + 0.9);
+          ctx.lineTo(x + o + 0.45, y + 0.45);
+          ctx.moveTo(x + o + 0.18, y + 0.95);
+          ctx.lineTo(x + o + 0.4, y + 0.73);
+          ctx.stroke();
+        }
+        if (r > 0.3 && r < 0.36) {
+          ctx.fillStyle = 'rgba(255,255,255,0.5)';
+          ctx.beginPath();
+          ctx.arc(x + hash(x, y + 9), y + hash(x + 9, y), 0.035, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
     }
+    ctx.restore();
 
-    // 2) Top faces.
-    for (let y = y0; y < y0 + N; y++) {
-      for (let x = x0; x < x0 + N; x++) {
-        const t = at(x, y);
-        if (t === TileType.Void || isDynamicTile(t)) continue;
-        drawTop(ctx, t, x, y, pal);
-      }
-    }
-
-    // 3) Edges: bevel highlight on top edges, soft rims elsewhere, snow fluff.
-    for (let y = y0; y < y0 + N; y++) {
-      for (let x = x0; x < x0 + N; x++) {
-        const t = at(x, y);
-        if (t === TileType.Void || isDynamicTile(t)) continue;
-        if (!solid(x, y - 1)) {
-          ctx.fillStyle = 'rgba(255,255,255,0.95)';
-          ctx.fillRect(x, y, 1 + onePx, 2 * onePx + 0.02);
-          ctx.fillStyle = 'rgba(255,255,255,0.35)';
-          ctx.fillRect(x, y + 2 * onePx + 0.02, 1 + onePx, 0.06);
-        }
-        if (!solid(x - 1, y)) {
-          ctx.fillStyle = 'rgba(255,255,255,0.45)';
-          ctx.fillRect(x, y, 0.05, 1 + onePx);
-        }
-        if (!solid(x + 1, y)) {
-          ctx.fillStyle = 'rgba(0,30,60,0.22)';
-          ctx.fillRect(x + 0.95, y, 0.05, 1 + onePx);
-        }
-        if (!solid(x, y + 1)) {
-          ctx.fillStyle = 'rgba(0,30,60,0.18)';
-          ctx.fillRect(x, y + 0.94, 1 + onePx, 0.06);
-        }
-        // Snow meeting ice: soft scalloped drift edge.
-        if (t === TileType.Snow) {
-          ctx.fillStyle = TILE_COLORS.snowTop;
-          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-            const n = at(x + dx, y + dy);
-            if (n === TileType.Void || n === TileType.Snow) continue;
-            for (let k = 0; k < 3; k++) {
-              const u = (k + 0.5) / 3;
-              const bx = dx === 0 ? x + u : dx > 0 ? x + 1 : x;
-              const by = dy === 0 ? y + u : dy > 0 ? y + 1 : y;
+    // 5) Material overlays with their own rounded shapes (snow drifts, nitro, curse, finish).
+    const overlay = (mat: TileType, fill: () => void, rim: string): void => {
+      const path = roundedPath(bx0, by0, bx1, by1, (x, y) => at(x, y) === mat, (x, y) => at(x, y) === mat, 0.3);
+      // Bevel: rim colour, then the fill shifted down-right leaves a lit upper-left edge.
+      ctx.save();
+      ctx.clip(path);
+      ctx.fillStyle = rim;
+      ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+      ctx.translate(0.04, 0.07);
+      ctx.clip(path);
+      ctx.translate(-0.04, -0.07);
+      fill();
+      ctx.restore();
+    };
+    overlay(
+      TileType.Snow,
+      () => {
+        ctx.fillStyle = TILE_COLORS.snowTop;
+        ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+        for (let y = y0; y < y0 + N; y++)
+          for (let x = x0; x < x0 + N; x++) {
+            if (at(x, y) !== TileType.Snow) continue;
+            ctx.fillStyle = 'rgba(150,180,215,0.25)';
+            for (let q = 0; q < 3; q++) {
               ctx.beginPath();
-              ctx.arc(bx, by, 0.14 + hash(x * 3 + k, y) * 0.05, 0, Math.PI * 2);
+              ctx.arc(x + hash(x + q * 5, y) * 0.9 + 0.05, y + hash(x, y + q * 5) * 0.9 + 0.05, 0.035, 0, Math.PI * 2);
               ctx.fill();
             }
+            if (hash(x, y) > 0.7) {
+              const g2 = ctx.createRadialGradient(x + 0.5, y + 0.5, 0, x + 0.5, y + 0.5, 0.9);
+              g2.addColorStop(0, 'rgba(190,215,240,0.35)');
+              g2.addColorStop(1, 'rgba(190,215,240,0)');
+              ctx.fillStyle = g2;
+              ctx.fillRect(x - 0.4, y - 0.4, 1.8, 1.8);
+            }
           }
-        }
-      }
-    }
+      },
+      'rgba(170,195,225,0.6)',
+    );
+    overlay(
+      TileType.NitroIce,
+      () => {
+        ctx.fillStyle = '#1E8CF5';
+        ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+        sheen(ctx, bx0, by0, bx1, by1, 'rgba(255,255,255,0.08)');
+      },
+      'rgba(170,220,255,0.7)',
+    );
+    overlay(
+      TileType.CurseIce,
+      () => {
+        ctx.fillStyle = '#A050F2';
+        ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+        sheen(ctx, bx0, by0, bx1, by1, 'rgba(255,255,255,0.07)');
+      },
+      'rgba(230,200,255,0.6)',
+    );
+    overlay(
+      TileType.Finish,
+      () => {
+        for (let y = by0; y < by1; y++)
+          for (let x = bx0; x < bx1; x++)
+            for (let q = 0; q < 4; q++) {
+              const qx = q % 2;
+              const qy = q >> 1;
+              ctx.fillStyle = (x * 2 + qx + y * 2 + qy) % 2 === 0 ? '#FFFFFF' : '#FF2E63';
+              ctx.fillRect(x + qx * 0.5, y + qy * 0.5, 0.5 + onePx, 0.5 + onePx);
+            }
+      },
+      'rgba(255,255,255,0.7)',
+    );
     return canvas;
   }
 }
 
-const sideColor = (t: TileType, pal: ThemePalette): string => {
-  switch (t) {
-    case TileType.NitroIce:
-      return '#0E4C99';
-    case TileType.CurseIce:
-      return '#5B2391';
-    case TileType.Finish:
-      return '#7A1430';
-    default:
-      return pal.iceSide;
+/** World-anchored diagonal sheen bands (seamless across chunks). */
+const sheen = (ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, col: string): void => {
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 0.35;
+  ctx.beginPath();
+  for (let d = Math.floor((x0 + y0) / 3) * 3; d < x1 + y1; d += 3) {
+    ctx.moveTo(d - y0, y0);
+    ctx.lineTo(d - y1, y1);
   }
+  ctx.stroke();
 };
 
-const drawTop = (ctx: CanvasRenderingContext2D, t: TileType, x: number, y: number, pal: ThemePalette): void => {
-  const r = hash(x, y);
-  switch (t) {
-    case TileType.Snow: {
-      ctx.fillStyle = TILE_COLORS.snowTop;
-      ctx.fillRect(x, y, 1.002, 1.002);
-      ctx.fillStyle = 'rgba(150,180,210,0.22)';
-      for (let k = 0; k < 3; k++) {
-        const a = hash(x + k * 17, y - k * 5);
-        const b = hash(x - k * 11, y + k * 3);
-        ctx.fillRect(x + a * 0.9, y + b * 0.9, 0.06, 0.06);
-      }
-      break;
+/**
+ * Union of unit squares for every tile where `member` holds, with exterior corners rounded
+ * (a corner is rounded when neither orthogonal neighbour nor the diagonal is `ground`).
+ */
+const roundedPath = (
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  member: (x: number, y: number) => boolean,
+  ground: (x: number, y: number) => boolean,
+  r: number,
+): Path2D => {
+  const p = new Path2D();
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      if (!member(x, y)) continue;
+      const open = (dx: number, dy: number): boolean => !ground(x + dx, y) && !ground(x, y + dy) && !ground(x + dx, y + dy);
+      const tl = open(-1, -1) ? r : 0;
+      const tr = open(1, -1) ? r : 0;
+      const br = open(1, 1) ? r : 0;
+      const bl = open(-1, 1) ? r : 0;
+      p.moveTo(x + tl, y);
+      p.lineTo(x + 1 - tr, y);
+      if (tr) p.arcTo(x + 1, y, x + 1, y + tr, tr);
+      p.lineTo(x + 1, y + 1 - br);
+      if (br) p.arcTo(x + 1, y + 1, x + 1 - br, y + 1, br);
+      p.lineTo(x + bl, y + 1);
+      if (bl) p.arcTo(x, y + 1, x, y + 1 - bl, bl);
+      p.lineTo(x, y + tl);
+      if (tl) p.arcTo(x, y, x + tl, y, tl);
+      p.closePath();
     }
-    case TileType.Finish: {
-      ctx.fillStyle = TILE_COLORS.finishA;
-      ctx.fillRect(x, y, 1.002, 1.002);
-      ctx.fillStyle = TILE_COLORS.finishB;
-      ctx.fillRect(x, y, 0.5, 0.5);
-      ctx.fillRect(x + 0.5, y + 0.5, 0.5, 0.5);
-      break;
-    }
-    case TileType.NitroIce: {
-      ctx.fillStyle = shade(TILE_COLORS.nitro, (r - 0.5) * 0.08);
-      ctx.fillRect(x, y, 1.002, 1.002);
-      break;
-    }
-    case TileType.CurseIce: {
-      ctx.fillStyle = shade(TILE_COLORS.curse, (r - 0.5) * 0.08);
-      ctx.fillRect(x, y, 1.002, 1.002);
-      break;
-    }
-    default: {
-      // Regular ice: per-tile brightness jitter + glossy diagonal streaks.
-      ctx.fillStyle = shade(pal.iceTop, (r - 0.5) * 0.07);
-      ctx.fillRect(x, y, 1.002, 1.002);
-      if (r > 0.55) {
-        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-        ctx.lineWidth = 0.035;
-        ctx.beginPath();
-        const o = r * 0.6;
-        ctx.moveTo(x + o, y + 0.95);
-        ctx.lineTo(x + o + 0.35, y + 0.6);
-        ctx.stroke();
-      }
-      if (r < 0.12) {
-        ctx.fillStyle = 'rgba(255,255,255,0.35)';
-        ctx.beginPath();
-        ctx.arc(x + 0.3 + r * 3, y + 0.3, 0.04, 0, Math.PI * 2);
-        ctx.fill();
+  }
+  // Concave fillets: soften inside corners (staircase diagonals read as smooth slopes).
+  const f = r * 0.75;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      if (ground(x, y)) continue;
+      for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        if (!member(x + dx, y) || !member(x, y + dy)) continue;
+        const cx = dx < 0 ? x : x + 1; // corner point shared with both member neighbours
+        const cy = dy < 0 ? y : y + 1;
+        // Corner piece inside the void cell: C → P1 → (arc tangent at P1, P2) → C.
+        p.moveTo(cx, cy);
+        p.lineTo(cx - dx * f, cy);
+        p.arcTo(cx, cy, cx, cy - dy * f, f);
+        p.lineTo(cx, cy);
+        p.closePath();
       }
     }
   }
+  return p;
 };
