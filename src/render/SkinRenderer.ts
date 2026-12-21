@@ -15,10 +15,17 @@ const rr = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
  * roughly ±s/2. `t` is time in seconds for idle animation. `heading` is the rotation already
  * applied to the canvas (the cat uses it to stay upright).
  */
-export const drawSkin = (ctx: CanvasRenderingContext2D, id: SkinId, s: number, t: number, heading = 0): void => {
+export const drawSkin = (
+  ctx: CanvasRenderingContext2D,
+  id: SkinId,
+  s: number,
+  t: number,
+  heading = 0,
+  pose: SkinPose = { curl: 0, roll: 0 },
+): void => {
   switch (id) {
     case 'black-cat':
-      drawCat(ctx, s, t, heading);
+      drawCat(ctx, s, t, heading, pose);
       break;
     case 'penguin': {
       ctx.fillStyle = '#1B2238';
@@ -186,164 +193,176 @@ export const drawSkin = (ctx: CanvasRenderingContext2D, id: SkinId, s: number, t
   }
 };
 
+/** Extra pose info for skins that animate with movement (the cat). */
+export interface SkinPose {
+  /** 0 = standing kitten, 1 = curled into a ball. */
+  curl: number;
+  /** Accumulated roll angle of the ball (radians). */
+  roll: number;
+}
+
 /**
- * Midnight Cat (the hero), a chibi black kitten. Unlike the other skins it always faces the
- * camera: the canvas arrives rotated to the heading, so it is turned back upright and the
- * heading only drives the gaze, the tail and a slight lean. Big round head, huge sparkly eyes,
- * blush, a tiny "ω" mouth, white socks and a red collar with a golden bell.
+ * Midnight Cat (the hero): a simple chibi black kitten that stays upright facing the camera
+ * when standing on snow, and curls into a rolling ball while it slides on ice.
  */
-const drawCat = (ctx: CanvasRenderingContext2D, size: number, t: number, heading: number): void => {
-  const k = size * 1.22;
+const drawCat = (ctx: CanvasRenderingContext2D, size: number, t: number, heading: number, pose: SkinPose): void => {
+  const k = size * 1.2;
+  ctx.save();
+  ctx.rotate(-heading); // upright, screen-aligned
+  const c = pose.curl;
+  if (c < 0.5) {
+    const sc = 1 - c * 0.7;
+    ctx.scale(sc, sc);
+    drawKitten(ctx, k, t, heading);
+  } else {
+    const sc = 0.65 + (c - 0.5) * 0.7;
+    ctx.scale(sc, sc);
+    drawCatBall(ctx, k, pose.roll);
+  }
+  ctx.restore();
+};
+
+const FUR = '#1C1B26';
+const RIM = 'rgba(190,230,255,0.95)';
+const PINK = '#FF9EB6';
+
+/** Standing kitten: round head, two ears, big eyes, blush, a little tail. Nothing else. */
+const drawKitten = (ctx: CanvasRenderingContext2D, k: number, t: number, heading: number): void => {
   const fx = Math.cos(heading);
   const fy = Math.sin(heading);
-  ctx.save();
-  ctx.rotate(-heading); // upright
-  ctx.rotate(Math.max(-0.22, Math.min(0.22, fx * 0.16))); // lean into the slide
-  const bob = Math.sin(t * 12) * 0.02 * k;
-  ctx.translate(0, bob);
-
-  const fur = '#1C1B26';
-  const rim = 'rgba(190,230,255,0.95)';
-  const pink = '#FF9EB6';
-
-  // --- tail, trailing opposite the slide, with a curl ---
-  const sway = Math.sin(t * 6) * 0.12;
-  const tx = -fx >= 0 ? 1 : -1;
-  const tail = (w: number, col: string): void => {
+  ctx.translate(0, Math.sin(t * 5) * 0.015 * k);
+  // Tail
+  const tx = fx > 0 ? -1 : 1;
+  const sway = Math.sin(t * 5) * 0.1;
+  for (const [w, col] of [[0.16, RIM], [0.1, FUR]] as const) {
     ctx.strokeStyle = col;
-    ctx.lineWidth = w;
+    ctx.lineWidth = w * k;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(tx * 0.22 * k, 0.36 * k);
-    ctx.bezierCurveTo(tx * 0.62 * k, (0.42 + sway) * k, tx * 0.72 * k, (0.02 + sway) * k, tx * 0.56 * k, (-0.1 + sway) * k);
+    ctx.moveTo(tx * 0.2 * k, 0.34 * k);
+    ctx.quadraticCurveTo(tx * 0.62 * k, (0.36 + sway) * k, tx * 0.52 * k, (0.02 + sway) * k);
     ctx.stroke();
-  };
-  tail(0.17 * k, rim);
-  tail(0.11 * k, fur);
-
-  // --- silhouette (body, head, ears) with a rim-light outline ---
+  }
+  // Silhouette: body + head + ears, outlined
   const shape = (pad: number): void => {
     ctx.beginPath();
-    ctx.ellipse(0, 0.3 * k, 0.32 * k + pad, 0.24 * k + pad, 0, 0, Math.PI * 2);
-    ctx.moveTo(0.52 * k + pad, -0.04 * k);
-    ctx.ellipse(0, -0.04 * k, 0.52 * k + pad, 0.45 * k + pad, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0.3 * k, 0.3 * k + pad, 0.22 * k + pad, 0, 0, Math.PI * 2);
+    ctx.moveTo(0.5 * k + pad, -0.04 * k);
+    ctx.ellipse(0, -0.04 * k, 0.5 * k + pad, 0.43 * k + pad, 0, 0, Math.PI * 2);
     for (const sg of [-1, 1]) {
-      ctx.moveTo(sg * 0.16 * k, -0.4 * k);
-      ctx.quadraticCurveTo(sg * (0.36 * k + pad), -(0.82 * k + pad), sg * (0.48 * k + pad * 0.5), -0.24 * k);
+      ctx.moveTo(sg * 0.14 * k, -0.38 * k);
+      ctx.quadraticCurveTo(sg * (0.34 * k + pad), -(0.8 * k + pad), sg * (0.46 * k + pad * 0.5), -0.22 * k);
       ctx.closePath();
     }
   };
-  ctx.fillStyle = rim;
+  ctx.fillStyle = RIM;
   shape(0.045 * k);
   ctx.fill();
-  ctx.fillStyle = fur;
+  ctx.fillStyle = FUR;
   shape(0);
   ctx.fill();
-
   // Inner ears
-  ctx.fillStyle = pink;
+  ctx.fillStyle = PINK;
   for (const sg of [-1, 1]) {
     ctx.beginPath();
-    ctx.moveTo(sg * 0.22 * k, -0.4 * k);
-    ctx.quadraticCurveTo(sg * 0.36 * k, -0.68 * k, sg * 0.42 * k, -0.34 * k);
+    ctx.moveTo(sg * 0.2 * k, -0.38 * k);
+    ctx.quadraticCurveTo(sg * 0.34 * k, -0.64 * k, sg * 0.4 * k, -0.32 * k);
     ctx.closePath();
     ctx.fill();
   }
-
-  // Soft top-of-head sheen
-  ctx.fillStyle = 'rgba(200,220,255,0.14)';
-  ctx.beginPath();
-  ctx.ellipse(-0.12 * k, -0.3 * k, 0.22 * k, 0.08 * k, -0.3, 0, Math.PI * 2);
-  ctx.fill();
-
-  // White socks
-  ctx.fillStyle = '#F4F7FF';
-  for (const sg of [-1, 1]) {
-    ctx.beginPath();
-    ctx.ellipse(sg * 0.15 * k, 0.5 * k, 0.1 * k, 0.065 * k, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Collar + golden bell
-  ctx.strokeStyle = '#E8314A';
-  ctx.lineWidth = 0.07 * k;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-0.24 * k, 0.33 * k);
-  ctx.quadraticCurveTo(0, 0.43 * k, 0.24 * k, 0.33 * k);
-  ctx.stroke();
-  ctx.fillStyle = '#FFD23F';
-  ctx.beginPath();
-  ctx.arc(0, 0.45 * k, 0.065 * k, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#B8860B';
-  ctx.fillRect(-0.04 * k, 0.455 * k, 0.08 * k, 0.012 * k);
-
   // Blush
-  ctx.fillStyle = 'rgba(255,120,160,0.55)';
+  ctx.fillStyle = 'rgba(255,120,160,0.5)';
   for (const sg of [-1, 1]) {
     ctx.beginPath();
-    ctx.ellipse(sg * 0.33 * k, 0.12 * k, 0.09 * k, 0.05 * k, 0, 0, Math.PI * 2);
+    ctx.ellipse(sg * 0.31 * k, 0.1 * k, 0.08 * k, 0.045 * k, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  // Eyes: huge and sparkly; pupils look where we slide; blink every few seconds.
+  // Eyes: big, simple, one highlight; they glance toward the slide; occasional blink.
   const blink = t % 3.4 < 0.12;
-  const gx = fx * 0.04 * k;
-  const gy = fy * 0.03 * k;
+  const gx = fx * 0.035 * k;
+  const gy = fy * 0.025 * k;
   for (const sg of [-1, 1]) {
-    const ex = sg * 0.2 * k;
-    const ey = -0.04 * k;
+    const ex = sg * 0.19 * k;
+    const ey = -0.03 * k;
     if (blink) {
       ctx.strokeStyle = '#FFE36E';
       ctx.lineWidth = 0.035 * k;
       ctx.beginPath();
-      ctx.arc(ex, ey + 0.03 * k, 0.1 * k, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.arc(ex, ey + 0.03 * k, 0.09 * k, Math.PI * 1.15, Math.PI * 1.85);
       ctx.stroke();
       continue;
     }
     ctx.fillStyle = '#FFE36E';
     ctx.beginPath();
-    ctx.arc(ex, ey, 0.155 * k, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#100F18';
-    ctx.beginPath();
-    ctx.ellipse(ex + gx, ey + gy, 0.115 * k, 0.125 * k, 0, 0, Math.PI * 2);
+    ctx.ellipse(ex + gx, ey + gy, 0.12 * k, 0.135 * k, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(ex + gx - 0.045 * k, ey + gy - 0.05 * k, 0.045 * k, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(ex + gx + 0.04 * k, ey + gy + 0.045 * k, 0.02 * k, 0, Math.PI * 2);
+    ctx.arc(ex + gx - 0.04 * k, ey + gy - 0.05 * k, 0.04 * k, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  // Nose + "ω" mouth
-  ctx.fillStyle = pink;
+  // Tiny nose
+  ctx.fillStyle = PINK;
   ctx.beginPath();
-  ctx.moveTo(-0.035 * k, 0.085 * k);
-  ctx.lineTo(0.035 * k, 0.085 * k);
-  ctx.lineTo(0, 0.12 * k);
-  ctx.closePath();
+  ctx.ellipse(0, 0.1 * k, 0.03 * k, 0.02 * k, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = '#F4F7FF';
-  ctx.lineWidth = 0.022 * k;
-  ctx.beginPath();
-  ctx.arc(-0.04 * k, 0.13 * k, 0.04 * k, 0.1 * Math.PI, 0.9 * Math.PI);
-  ctx.arc(0.04 * k, 0.13 * k, 0.04 * k, 0.1 * Math.PI, 0.9 * Math.PI);
-  ctx.stroke();
+};
 
-  // Whiskers
-  ctx.strokeStyle = 'rgba(230,240,255,0.7)';
-  ctx.lineWidth = 0.014 * k;
+/** Curled-up ball: a fur sphere with two ears and the tail wrapped round, spinning as it rolls. */
+const drawCatBall = (ctx: CanvasRenderingContext2D, k: number, roll: number): void => {
+  const r = 0.42 * k;
+  // Outline + body
+  ctx.fillStyle = RIM;
+  ctx.beginPath();
+  ctx.arc(0, 0.06 * k, r + 0.045 * k, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.save();
+  ctx.translate(0, 0.06 * k);
+  ctx.rotate(roll);
+  // Ears poking out of the ball (rotate with it)
   for (const sg of [-1, 1]) {
-    for (const dy of [-0.02, 0.04]) {
-      ctx.beginPath();
-      ctx.moveTo(sg * 0.38 * k, (0.08 + dy) * k);
-      ctx.lineTo(sg * 0.6 * k, (0.04 + dy * 2) * k);
-      ctx.stroke();
-    }
+    const a = -Math.PI / 2 + sg * 0.42;
+    const bx = Math.cos(a) * r * 0.82;
+    const by = Math.sin(a) * r * 0.82;
+    const tx = Math.cos(a) * r * 1.32;
+    const ty = Math.sin(a) * r * 1.32;
+    const nx = -Math.sin(a) * r * 0.3;
+    const ny = Math.cos(a) * r * 0.3;
+    ctx.fillStyle = RIM;
+    ctx.beginPath();
+    ctx.moveTo(bx - nx * 1.2, by - ny * 1.2);
+    ctx.lineTo(tx * 1.04, ty * 1.04);
+    ctx.lineTo(bx + nx * 1.2, by + ny * 1.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = FUR;
+    ctx.beginPath();
+    ctx.moveTo(bx - nx, by - ny);
+    ctx.lineTo(tx, ty);
+    ctx.lineTo(bx + nx, by + ny);
+    ctx.closePath();
+    ctx.fill();
   }
+  ctx.fillStyle = FUR;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  // Tail wrapped around the ball
+  ctx.strokeStyle = '#2E2D3C';
+  ctx.lineWidth = 0.09 * k;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.68, Math.PI * 0.15, Math.PI * 1.05);
+  ctx.stroke();
+  // A tucked pink paw pad as a spin marker
+  ctx.fillStyle = PINK;
+  ctx.beginPath();
+  ctx.arc(r * 0.35, -r * 0.2, 0.05 * k, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
+  // Fixed glossy highlight (does not spin) sells the sphere
+  ctx.fillStyle = 'rgba(200,225,255,0.22)';
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.35, 0.06 * k - r * 0.4, r * 0.32, r * 0.16, -0.5, 0, Math.PI * 2);
+  ctx.fill();
 };

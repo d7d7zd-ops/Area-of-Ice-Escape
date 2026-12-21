@@ -64,6 +64,9 @@ export class Game {
   private clearedSent = false;
   private readonly trail = new Trail();
   private hopFlash = 0;
+  /** Cat pose: curls into a ball while sliding on ice, uncurls on snow. */
+  private curl = 0;
+  private roll = 0;
   /** Equipped cosmetics. */
   skin: SkinId = 'black-cat';
   trailStyle: TrailId = 'ice-mist';
@@ -129,6 +132,7 @@ export class Game {
 
   private spawnAt(): void {
     this.player.reset(this.levels.activeCheckpoint);
+    this.curl = 0;
     this.trail.cut();
     this.spawnPopT = 0;
     this.input.flush();
@@ -294,6 +298,11 @@ export class Game {
     if (p.moving && !p.airborne) this.trail.push(p.pos, this.simTime);
     this.trail.prune(this.simTime);
     if (this.hopFlash > 0) this.hopFlash = Math.max(0, this.hopFlash - dt * 3.5);
+    const sliding = p.moving && (p.airborne || (p.surface !== TileType.Snow && p.surface !== TileType.Finish));
+    this.curl += ((sliding ? 1 : 0) - this.curl) * Math.min(1, dt * 14);
+    // Roll like a ball of radius ~0.3 tiles; spin sense follows left/right travel.
+    const v = p.velocity;
+    this.roll += (Math.hypot(v.x, v.y) / 0.3) * dt * (v.x >= 0 ? 1 : -1);
 
     // Ice chips while carving hard.
     if (!p.airborne && p.surface !== TileType.Snow && p.surface !== TileType.Void && p.turnIntensity > 0.55) {
@@ -465,6 +474,8 @@ export class Game {
         cursed: p.cursed,
         slip: p.slip,
         hopFlash: this.hopFlash,
+        curl: this.curl,
+        roll: this.roll,
         skin: this.skin,
       },
       trail: { trail: this.trail, style: this.trailStyle, now: this.simTime },

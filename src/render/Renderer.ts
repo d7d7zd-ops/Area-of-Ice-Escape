@@ -33,6 +33,9 @@ export interface FrameView {
     /** 1 → 0 white flash when the hop becomes ready. */
     hopFlash: number;
     skin: SkinId;
+    /** Cat pose: 0 standing → 1 curled ball, and the ball's roll angle. */
+    curl: number;
+    roll: number;
   };
   trail: { trail: Trail; style: TrailId; now: number };
   coinsTaken: ReadonlySet<number>;
@@ -295,7 +298,7 @@ export class Renderer {
     ctx.globalAlpha = 0.38;
     ctx.translate(g.x, g.y - 0.12);
     ctx.rotate(g.heading);
-    drawSkin(ctx, view.player.skin, VISUAL_R * 1.55, view.time, g.heading);
+    drawSkin(ctx, view.player.skin, VISUAL_R * 1.55, view.time, g.heading, { curl: 1, roll: view.time * 12 });
     ctx.restore();
   }
 
@@ -339,7 +342,7 @@ export class Renderer {
     // Lean into the drift: body faces slightly past the velocity.
     const lean = pl.heading + pl.slip * 0.6;
     ctx.rotate(lean);
-    drawSkin(ctx, pl.skin, r * 1.55, view.time, lean);
+    drawSkin(ctx, pl.skin, r * 1.55, view.time, lean, { curl: pl.curl, roll: pl.roll });
     ctx.restore();
 
     if (pl.cursed) this.drawCurseIcon(x, y - 0.95, view.time);
