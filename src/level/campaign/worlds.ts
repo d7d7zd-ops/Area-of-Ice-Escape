@@ -4,6 +4,7 @@ import { chapter1Defs } from '../levels/chapter1';
 import { chapter2Defs } from '../levels/chapter2';
 import { chapter3Defs } from '../levels/chapter3';
 import { world1Hand } from '../levels/world1';
+import { world2Hand } from '../levels/world2';
 import type { LevelDef } from '../levels/course';
 import type { LevelData } from '../types';
 import { BAKED } from './baked';
@@ -89,20 +90,20 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
     meta: { id: 2, name: 'Ember Peaks', tagline: 'Ice over lava — keep rolling', intro: 'Ember Peaks. The ice floats on rivers of lava. Blue ice is fast… very fast.', theme: 'magma', accent: '#FF8A3D' },
     entries: [
       hand(11),
-      gen('Lava Run', 0.35, ['nitro', 'saws']),
-      gen('Cinder Steps', 0.4, ['nitro', 'gaps', 'spikes']),
+      gen('Lava Run', 0.35, ['nitro', 'saws', 'sweepers', 'apex']),
+      hand(world2Hand.cinderSteps()),
       hand(12),
-      gen('Magma Pulse', 0.45, ['spikes', 'apex', 'nitro']),
+      gen('Magma Pulse', 0.45, ['spikes', 'apex', 'nitro', 'sweepers']),
       hand(13),
-      gen('Beam Forge', 0.5, ['laser', 'nitro']),
-      gen('Molten Bridges', 0.55, ['laser', 'gaps', 'cracked']),
+      hand(world2Hand.beamForge()),
+      gen('Molten Bridges', 0.55, ['laser', 'gaps', 'cracked', 'air']),
       hand(14),
       gen('Ash Slide', 0.5, ['nitro', 'gaps', 'cracked'], { avalanche: true }),
-      gen('Eruption', 0.55, ['saws', 'spikes', 'nitro'], { avalanche: true }),
-      gen('Furnace Maze', 0.6, ['laser', 'saws', 'air']),
-      gen('Obsidian Rush', 0.65, ['nitro', 'laser', 'apex', 'gaps']),
+      hand(world2Hand.eruption()),
+      gen('Furnace Maze', 0.6, ['laser', 'saws', 'air', 'sweepers']),
+      gen('Obsidian Rush', 0.65, ['nitro', 'laser', 'apex', 'gaps', 'spikes']),
       gen('Pyroclast', 0.65, ['nitro', 'air', 'cracked', 'spikes'], { avalanche: true }),
-      gen('Heart of the Volcano', 0.7, ['laser', 'nitro', 'saws', 'spikes', 'air', 'gaps'], { rows: 5 }),
+      hand(world2Hand.heartOfTheVolcano()),
     ],
   },
   {
