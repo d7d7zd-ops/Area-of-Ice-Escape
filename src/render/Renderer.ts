@@ -295,7 +295,7 @@ export class Renderer {
     ctx.globalAlpha = 0.38;
     ctx.translate(g.x, g.y - 0.12);
     ctx.rotate(g.heading);
-    drawSkin(ctx, view.player.skin, VISUAL_R * 1.55, view.time);
+    drawSkin(ctx, view.player.skin, VISUAL_R * 1.55, view.time, g.heading);
     ctx.restore();
   }
 
@@ -337,8 +337,9 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, y - 0.12 - lift);
     // Lean into the drift: body faces slightly past the velocity.
-    ctx.rotate(pl.heading + pl.slip * 0.6);
-    drawSkin(ctx, pl.skin, r * 1.55, view.time);
+    const lean = pl.heading + pl.slip * 0.6;
+    ctx.rotate(lean);
+    drawSkin(ctx, pl.skin, r * 1.55, view.time, lean);
     ctx.restore();
 
     if (pl.cursed) this.drawCurseIcon(x, y - 0.95, view.time);

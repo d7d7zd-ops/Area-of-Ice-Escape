@@ -12,12 +12,13 @@ const rr = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
 
 /**
  * Procedural character skins, drawn in local space where +x faces forward and the body spans
- * roughly ±s/2. `t` is time in seconds for idle animation.
+ * roughly ±s/2. `t` is time in seconds for idle animation. `heading` is the rotation already
+ * applied to the canvas (the cat uses it to stay upright).
  */
-export const drawSkin = (ctx: CanvasRenderingContext2D, id: SkinId, s: number, t: number): void => {
+export const drawSkin = (ctx: CanvasRenderingContext2D, id: SkinId, s: number, t: number, heading = 0): void => {
   switch (id) {
     case 'black-cat':
-      drawCat(ctx, s, t);
+      drawCat(ctx, s, t, heading);
       break;
     case 'penguin': {
       ctx.fillStyle = '#1B2238';
@@ -186,105 +187,163 @@ export const drawSkin = (ctx: CanvasRenderingContext2D, id: SkinId, s: number, t
 };
 
 /**
- * Midnight Cat (the hero), seen from above: black fur with a cool rim light so it reads on dark
- * skies, a red scarf whose tail streams behind, glowing yellow-green eyes and a swaying tail.
+ * Midnight Cat (the hero), a chibi black kitten. Unlike the other skins it always faces the
+ * camera: the canvas arrives rotated to the heading, so it is turned back upright and the
+ * heading only drives the gaze, the tail and a slight lean. Big round head, huge sparkly eyes,
+ * blush, a tiny "ω" mouth, white socks and a red collar with a golden bell.
  */
-const drawCat = (ctx: CanvasRenderingContext2D, size: number, t: number): void => {
-  const s = size * 1.18; // a touch larger than the cube so the silhouette reads at speed
-  const rim = '#9FDcff';
-  const fur = '#15151D';
-  const sway = Math.sin(t * 7) * 0.22;
-  // --- tail (behind) ---
+const drawCat = (ctx: CanvasRenderingContext2D, size: number, t: number, heading: number): void => {
+  const k = size * 1.22;
+  const fx = Math.cos(heading);
+  const fy = Math.sin(heading);
+  ctx.save();
+  ctx.rotate(-heading); // upright
+  ctx.rotate(Math.max(-0.22, Math.min(0.22, fx * 0.16))); // lean into the slide
+  const bob = Math.sin(t * 12) * 0.02 * k;
+  ctx.translate(0, bob);
+
+  const fur = '#1C1B26';
+  const rim = 'rgba(190,230,255,0.95)';
+  const pink = '#FF9EB6';
+
+  // --- tail, trailing opposite the slide, with a curl ---
+  const sway = Math.sin(t * 6) * 0.12;
+  const tx = -fx >= 0 ? 1 : -1;
   const tail = (w: number, col: string): void => {
     ctx.strokeStyle = col;
     ctx.lineWidth = w;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-s * 0.42, 0);
-    ctx.quadraticCurveTo(-s * 0.85, s * (0.05 + sway), -s * 0.98, s * (0.32 + sway * 1.4));
+    ctx.moveTo(tx * 0.22 * k, 0.36 * k);
+    ctx.bezierCurveTo(tx * 0.62 * k, (0.42 + sway) * k, tx * 0.72 * k, (0.02 + sway) * k, tx * 0.56 * k, (-0.1 + sway) * k);
     ctx.stroke();
   };
-  tail(s * 0.2, rim);
-  tail(s * 0.13, fur);
-  // --- scarf end streaming back ---
-  const flap = Math.sin(t * 11) * 0.06;
-  ctx.fillStyle = '#C21F38';
-  ctx.beginPath();
-  ctx.moveTo(s * 0.1, -s * 0.2);
-  ctx.quadraticCurveTo(-s * 0.25, -s * (0.42 + flap), -s * 0.55, -s * (0.36 - flap));
-  ctx.lineTo(-s * 0.5, -s * (0.24 - flap));
-  ctx.quadraticCurveTo(-s * 0.2, -s * 0.26, s * 0.06, -s * 0.08);
-  ctx.closePath();
-  ctx.fill();
-  // --- body + head silhouettes with rim light ---
-  const silhouette = (pad: number): void => {
+  tail(0.17 * k, rim);
+  tail(0.11 * k, fur);
+
+  // --- silhouette (body, head, ears) with a rim-light outline ---
+  const shape = (pad: number): void => {
     ctx.beginPath();
-    ctx.ellipse(-s * 0.08, 0, s * 0.42 + pad, s * 0.33 + pad, 0, 0, Math.PI * 2);
-    ctx.moveTo(s * 0.3 + s * 0.29 + pad, 0);
-    ctx.arc(s * 0.3, 0, s * 0.29 + pad, 0, Math.PI * 2);
-    // ears
+    ctx.ellipse(0, 0.3 * k, 0.32 * k + pad, 0.24 * k + pad, 0, 0, Math.PI * 2);
+    ctx.moveTo(0.52 * k + pad, -0.04 * k);
+    ctx.ellipse(0, -0.04 * k, 0.52 * k + pad, 0.45 * k + pad, 0, 0, Math.PI * 2);
     for (const sg of [-1, 1]) {
-      ctx.moveTo(s * 0.2, sg * (s * 0.14));
-      ctx.lineTo(s * 0.36 + pad, sg * (s * 0.42 + pad));
-      ctx.lineTo(s * 0.46, sg * (s * 0.16));
+      ctx.moveTo(sg * 0.16 * k, -0.4 * k);
+      ctx.quadraticCurveTo(sg * (0.36 * k + pad), -(0.82 * k + pad), sg * (0.48 * k + pad * 0.5), -0.24 * k);
       ctx.closePath();
     }
   };
   ctx.fillStyle = rim;
-  silhouette(s * 0.04);
+  shape(0.045 * k);
   ctx.fill();
   ctx.fillStyle = fur;
-  silhouette(0);
+  shape(0);
   ctx.fill();
+
   // Inner ears
-  ctx.fillStyle = '#5A2A3A';
+  ctx.fillStyle = pink;
   for (const sg of [-1, 1]) {
     ctx.beginPath();
-    ctx.moveTo(s * 0.26, sg * (s * 0.17));
-    ctx.lineTo(s * 0.35, sg * (s * 0.34));
-    ctx.lineTo(s * 0.41, sg * (s * 0.18));
+    ctx.moveTo(sg * 0.22 * k, -0.4 * k);
+    ctx.quadraticCurveTo(sg * 0.36 * k, -0.68 * k, sg * 0.42 * k, -0.34 * k);
     ctx.closePath();
     ctx.fill();
   }
-  // Back sheen
-  ctx.fillStyle = 'rgba(160,200,255,0.16)';
+
+  // Soft top-of-head sheen
+  ctx.fillStyle = 'rgba(200,220,255,0.14)';
   ctx.beginPath();
-  ctx.ellipse(-s * 0.14, -s * 0.1, s * 0.22, s * 0.09, -0.2, 0, Math.PI * 2);
+  ctx.ellipse(-0.12 * k, -0.3 * k, 0.22 * k, 0.08 * k, -0.3, 0, Math.PI * 2);
   ctx.fill();
-  // Scarf band around the neck
-  ctx.strokeStyle = '#E8314A';
-  ctx.lineWidth = s * 0.09;
-  ctx.beginPath();
-  ctx.moveTo(s * 0.08, -s * 0.26);
-  ctx.quadraticCurveTo(s * 0.14, 0, s * 0.08, s * 0.26);
-  ctx.stroke();
-  // Eyes: glowing almonds with slit pupils
+
+  // White socks
+  ctx.fillStyle = '#F4F7FF';
   for (const sg of [-1, 1]) {
-    ctx.fillStyle = '#D7FF4F';
     ctx.beginPath();
-    ctx.ellipse(s * 0.42, sg * s * 0.11, s * 0.07, s * 0.05, sg * 0.35, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#0A0A0F';
-    ctx.beginPath();
-    ctx.ellipse(s * 0.44, sg * s * 0.11, s * 0.018, s * 0.045, 0, 0, Math.PI * 2);
+    ctx.ellipse(sg * 0.15 * k, 0.5 * k, 0.1 * k, 0.065 * k, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Nose + whiskers
-  ctx.fillStyle = '#FF8FA3';
+
+  // Collar + golden bell
+  ctx.strokeStyle = '#E8314A';
+  ctx.lineWidth = 0.07 * k;
+  ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(s * 0.6, 0);
-  ctx.lineTo(s * 0.55, -s * 0.035);
-  ctx.lineTo(s * 0.55, s * 0.035);
+  ctx.moveTo(-0.24 * k, 0.33 * k);
+  ctx.quadraticCurveTo(0, 0.43 * k, 0.24 * k, 0.33 * k);
+  ctx.stroke();
+  ctx.fillStyle = '#FFD23F';
+  ctx.beginPath();
+  ctx.arc(0, 0.45 * k, 0.065 * k, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#B8860B';
+  ctx.fillRect(-0.04 * k, 0.455 * k, 0.08 * k, 0.012 * k);
+
+  // Blush
+  ctx.fillStyle = 'rgba(255,120,160,0.55)';
+  for (const sg of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(sg * 0.33 * k, 0.12 * k, 0.09 * k, 0.05 * k, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Eyes: huge and sparkly; pupils look where we slide; blink every few seconds.
+  const blink = t % 3.4 < 0.12;
+  const gx = fx * 0.04 * k;
+  const gy = fy * 0.03 * k;
+  for (const sg of [-1, 1]) {
+    const ex = sg * 0.2 * k;
+    const ey = -0.04 * k;
+    if (blink) {
+      ctx.strokeStyle = '#FFE36E';
+      ctx.lineWidth = 0.035 * k;
+      ctx.beginPath();
+      ctx.arc(ex, ey + 0.03 * k, 0.1 * k, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      continue;
+    }
+    ctx.fillStyle = '#FFE36E';
+    ctx.beginPath();
+    ctx.arc(ex, ey, 0.155 * k, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#100F18';
+    ctx.beginPath();
+    ctx.ellipse(ex + gx, ey + gy, 0.115 * k, 0.125 * k, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(ex + gx - 0.045 * k, ey + gy - 0.05 * k, 0.045 * k, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ex + gx + 0.04 * k, ey + gy + 0.045 * k, 0.02 * k, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Nose + "ω" mouth
+  ctx.fillStyle = pink;
+  ctx.beginPath();
+  ctx.moveTo(-0.035 * k, 0.085 * k);
+  ctx.lineTo(0.035 * k, 0.085 * k);
+  ctx.lineTo(0, 0.12 * k);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = 'rgba(220,235,255,0.75)';
-  ctx.lineWidth = s * 0.018;
+  ctx.strokeStyle = '#F4F7FF';
+  ctx.lineWidth = 0.022 * k;
+  ctx.beginPath();
+  ctx.arc(-0.04 * k, 0.13 * k, 0.04 * k, 0.1 * Math.PI, 0.9 * Math.PI);
+  ctx.arc(0.04 * k, 0.13 * k, 0.04 * k, 0.1 * Math.PI, 0.9 * Math.PI);
+  ctx.stroke();
+
+  // Whiskers
+  ctx.strokeStyle = 'rgba(230,240,255,0.7)';
+  ctx.lineWidth = 0.014 * k;
   for (const sg of [-1, 1]) {
-    for (const k of [0, 1]) {
+    for (const dy of [-0.02, 0.04]) {
       ctx.beginPath();
-      ctx.moveTo(s * 0.52, sg * s * (0.06 + k * 0.03));
-      ctx.lineTo(s * 0.74, sg * s * (0.16 + k * 0.1));
+      ctx.moveTo(sg * 0.38 * k, (0.08 + dy) * k);
+      ctx.lineTo(sg * 0.6 * k, (0.04 + dy * 2) * k);
       ctx.stroke();
     }
   }
+  ctx.restore();
 };

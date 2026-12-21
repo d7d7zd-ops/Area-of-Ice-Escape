@@ -566,7 +566,7 @@ export class UIManager {
       } else {
         ctx.translate(2, 1.5);
         ctx.rotate(-0.3);
-        drawSkin(ctx, id as SkinId, 1.3, 0.4);
+        drawSkin(ctx, id as SkinId, 1.3, 0.4, -0.3);
       }
       ctx.restore();
     });
