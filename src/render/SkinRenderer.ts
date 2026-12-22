@@ -258,7 +258,7 @@ const drawKitten = (ctx: CanvasRenderingContext2D, k: number, t: number, heading
     for (const sg of [-1, 1]) {
       ctx.beginPath();
       ctx.moveTo(sg * 0.14 * k, -0.38 * k);
-      ctx.quadraticCurveTo(sg * (0.34 * k + pad), -(0.8 * k + pad), sg * (0.46 * k + pad * 0.5), -0.22 * k);
+      ctx.quadraticCurveTo(sg * (0.34 * k + pad), -(0.7 * k + pad), sg * (0.46 * k + pad * 0.5), -0.22 * k);
       ctx.closePath();
       ctx.fill();
     }
@@ -270,7 +270,7 @@ const drawKitten = (ctx: CanvasRenderingContext2D, k: number, t: number, heading
   for (const sg of [-1, 1]) {
     ctx.beginPath();
     ctx.moveTo(sg * 0.2 * k, -0.38 * k);
-    ctx.quadraticCurveTo(sg * 0.34 * k, -0.64 * k, sg * 0.4 * k, -0.32 * k);
+    ctx.quadraticCurveTo(sg * 0.34 * k, -0.57 * k, sg * 0.4 * k, -0.32 * k);
     ctx.closePath();
     ctx.fill();
   }
@@ -278,7 +278,7 @@ const drawKitten = (ctx: CanvasRenderingContext2D, k: number, t: number, heading
   ctx.fillStyle = 'rgba(255,120,160,0.5)';
   for (const sg of [-1, 1]) {
     ctx.beginPath();
-    ctx.ellipse(sg * 0.31 * k, 0.1 * k, 0.08 * k, 0.045 * k, 0, 0, Math.PI * 2);
+    ctx.ellipse(sg * 0.33 * k, 0.15 * k, 0.08 * k, 0.045 * k, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   // Eyes: big, simple, one highlight; they glance toward the slide; occasional blink.
@@ -298,17 +298,17 @@ const drawKitten = (ctx: CanvasRenderingContext2D, k: number, t: number, heading
     }
     ctx.fillStyle = '#FFE36E';
     ctx.beginPath();
-    ctx.ellipse(ex + gx, ey + gy, 0.12 * k, 0.135 * k, 0, 0, Math.PI * 2);
+    ctx.ellipse(ex + gx, ey + gy, 0.15 * k, 0.165 * k, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(ex + gx - 0.04 * k, ey + gy - 0.05 * k, 0.04 * k, 0, Math.PI * 2);
+    ctx.arc(ex + gx - 0.05 * k, ey + gy - 0.06 * k, 0.05 * k, 0, Math.PI * 2);
     ctx.fill();
   }
   // Tiny nose
   ctx.fillStyle = PINK;
   ctx.beginPath();
-  ctx.ellipse(0, 0.1 * k, 0.03 * k, 0.02 * k, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0.13 * k, 0.03 * k, 0.02 * k, 0, 0, Math.PI * 2);
   ctx.fill();
 };
 
@@ -320,7 +320,7 @@ type P3 = readonly [number, number, number];
 const BALL = {
   eyes: [[-0.41, -0.06, 0.91], [0.41, -0.06, 0.91]] as P3[],
   glints: [[-0.48, -0.19, 0.86], [0.32, -0.19, 0.93]] as P3[],
-  nose: [0, 0.22, 0.975] as P3,
+  nose: [0, 0.28, 0.96] as P3,
   ears: [[-0.56, -0.8, 0.2], [0.56, -0.8, 0.2]] as P3[],
 };
 
@@ -374,7 +374,7 @@ const drawCatBall = (ctx: CanvasRenderingContext2D, k: number, roll: number, hea
   };
   const silhouette = (pad: number, col: string): void => {
     ctx.fillStyle = col;
-    for (const e of ears) ear(e, 0.7, 0.42 * r + pad, 1.75 * r + pad * 2);
+    for (const e of ears) ear(e, 0.7, 0.44 * r + pad, 1.32 * r + pad * 2);
     ctx.beginPath();
     ctx.arc(0, 0, r + pad, 0, Math.PI * 2);
     ctx.fill();
@@ -391,11 +391,11 @@ const drawCatBall = (ctx: CanvasRenderingContext2D, k: number, roll: number, hea
   ctx.fillStyle = PINK;
   for (const e of ears) {
     ctx.globalAlpha = alpha * clamp01(facing * 2.5) * clamp01((Math.hypot(e[0], e[1]) - 0.6) * 4);
-    ear(e, 0.88, 0.24 * r, 0.95 * r);
+    ear(e, 0.86, 0.24 * r, 0.66 * r);
   }
   ctx.restore();
-  for (const q of BALL.eyes) patch(q, 0.27, '#FFE36E');
-  for (const q of BALL.glints) patch(q, 0.09, '#FFFFFF');
+  for (const q of BALL.eyes) patch(q, 0.34, '#FFE36E');
+  for (const q of BALL.glints) patch(q, 0.11, '#FFFFFF');
   patch(BALL.nose, 0.06, PINK);
   ctx.restore();
 };
