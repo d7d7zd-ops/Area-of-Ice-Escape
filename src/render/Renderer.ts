@@ -16,16 +16,12 @@ import { CRACK_DELAY, CRACK_RESTORE } from '../config/constants';
 import { EntityRenderer, drawCrackPattern } from './EntityRenderer';
 import type { ParticleSystem } from './ParticleSystem';
 
-/** World-space feedback effect. */
+/** Word floating over the skater. */
 export interface FxItem {
-  kind: 'text';
-  x: number;
-  y: number;
   age: number;
   life: number;
   color: string;
-  text?: string;
-  size?: number;
+  text: string;
 }
 
 /** Everything the renderer needs for one frame (interpolated already). */
@@ -378,15 +374,15 @@ export class Renderer {
       const k = f.age / f.life;
       if (k >= 1) continue;
       ctx.globalAlpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
-      ctx.font = `900 ${f.size ?? 0.5}px system-ui, sans-serif`;
+      ctx.font = '900 0.45px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const yy = f.y - 0.6 - k * 0.9;
+      const yy = view.player.pos.y - 1.45 - k * 0.45; // clear of the halo
       ctx.lineWidth = 0.1;
       ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-      ctx.strokeText(f.text ?? '', f.x, yy);
+      ctx.strokeText(f.text, view.player.pos.x, yy);
       ctx.fillStyle = f.color;
-      ctx.fillText(f.text ?? '', f.x, yy);
+      ctx.fillText(f.text, view.player.pos.x, yy);
     }
     ctx.globalAlpha = 1;
   }

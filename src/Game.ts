@@ -11,7 +11,7 @@ import { InputManager, type MetaKey } from './engine/InputManager';
 import { easeOutBack, lerp } from './engine/MathUtil';
 import { simStep, type DeathCause, type SimEvent } from './engine/SimCore';
 import { Assist } from './level/Assist';
-import { FrostEnergy, type FrostMove } from './level/FrostEnergy';
+import { FrostEnergy } from './level/FrostEnergy';
 import { Bot, type BotRoute } from './level/Bot';
 import { GhostRecorder } from './level/GhostRecorder';
 import { LevelManager } from './level/LevelManager';
@@ -34,8 +34,6 @@ export interface LoadOptions {
   /** Next level of the same run: a spent cushion stays spent. */
   sameRun?: boolean;
 }
-
-const MOVE_TEXT: Record<FrostMove, string> = { skim: 'EDGE', drift: 'DRIFT', graze: 'CLOSE!' };
 
 export interface GameOptions {
   capture: boolean;
@@ -326,13 +324,12 @@ export class Game {
         case 'star':
           sound.star();
           this.particles.burstShards(ev.at.x, ev.at.y, ['#FFD400', '#FFF3A0'], 10);
-          this.addFx('text', ev.at.x, ev.at.y, '#FFE14D', 1.0, '+★', 0.6);
           break;
         case 'checkpoint':
           this.frost.checkpoint();
           sound.checkpoint();
           this.particles.puff(p.pos.x, p.pos.y, 14, '#33E1FF', 3);
-          this.addFx('text', ev.cp.pos.x, ev.cp.pos.y - 0.6, '#BFF6FF', 1.1, this.assist.checkpoint() ? 'NEW SHIELD!' : 'CHECKPOINT', 0.42);
+          if (this.assist.checkpoint()) this.say('NEW SHIELD!', '#BFF6FF');
           break;
         case 'finish':
           this.clearedT = 0;
@@ -459,9 +456,10 @@ export class Game {
     this.moodT = 0.3;
   }
 
-  private addFx(kind: FxItem['kind'], x: number, y: number, color: string, life: number, text?: string, size?: number): void {
-    if (this.fx.length > 24) this.fx.shift();
-    this.fx.push({ kind, x, y, age: 0, life, color, ...(text !== undefined ? { text } : {}), ...(size !== undefined ? { size } : {}) });
+  /** Word floating over the skater. Only for rare, important news, and never two at once. */
+  private say(text: string, color: string): void {
+    this.fx.length = 0;
+    this.fx.push({ text, color, age: 0, life: 1 });
   }
 
   /** Hand the controls to a route-following bot (or back to the player with null). */
@@ -518,7 +516,7 @@ export class Game {
     sound.crystal();
     this.camera.shake(0.12, 0.15);
     this.particles.burstShards(x, y, ['#DFFBFF', '#8FF6FF', '#FFFFFF'], 12);
-    this.addFx('text', x, y, '#BFF6FF', 1.1, 'SAVED!', 0.5);
+    this.say('SAVED!', '#BFF6FF');
   }
 
   /** Charge Frost Energy and show what earned it. */
@@ -536,12 +534,10 @@ export class Game {
     for (const e of f.events) {
       if (e.kind === 'full') {
         sound.frostFull();
-        this.addFx('text', p.pos.x, p.pos.y, '#FFE14D', 0.9, 'READY!', 0.45);
+        if (!this.fx.length) this.say('READY!', '#FFE14D');
         this.onFrostFull?.();
       } else {
         sound.chain(e.combo);
-        const text = MOVE_TEXT[e.move] + (e.combo > 1 ? ` ×${e.combo}` : '');
-        this.addFx('text', e.at.x, e.at.y, e.move === 'graze' ? '#FFE14D' : '#FFFFFF', 0.7, text, 0.36 + 0.03 * e.combo);
       }
     }
   }
@@ -549,10 +545,7 @@ export class Game {
   private onFrostSpent(kind: 'hop' | 'rush'): void {
     const { x, y } = this.player.pos;
     this.particles.burstShards(x, y, ['#FFE14D', '#FFFFFF', '#8FF6FF'], 8);
-    if (kind === 'rush') {
-      sound.rush();
-      this.addFx('text', x, y, '#FFE14D', 0.9, 'RUSH!', 0.55);
-    }
+    if (kind === 'rush') sound.rush();
   }
 
   /** Move on to the next checkpoint, or clear the level when stuck on its last section. */

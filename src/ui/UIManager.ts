@@ -1150,7 +1150,11 @@ export class UIManager {
     if (this.hudPar.textContent !== par) this.hudPar.textContent = par;
     this.hudPar.classList.toggle('missed', s.time > s.par);
     const style = s.style === null || s.skipped ? '' : `STYLE ${s.style}${s.combo > 1 ? ` ×${s.combo}` : ''}`;
-    if (this.hudStyle.textContent !== style) this.hudStyle.textContent = style;
+    if (this.hudStyle.textContent !== style) {
+      this.hudStyle.textContent = style;
+      // The badge answers every stylish move, so no words need to pop up on the track.
+      if (s.combo > 0) this.hudStyle.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], 180);
+    }
     this.hudStyle.classList.toggle('hidden', !style);
     this.hudStyle.style.setProperty('--energy', `${Math.round(s.energy * 100)}%`);
     this.hudStyle.classList.toggle('full', s.energy >= 1);
