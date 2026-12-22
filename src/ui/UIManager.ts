@@ -147,14 +147,14 @@ export class UIManager {
     };
     g.onMetaKey = (k) => {
       if (k === 'mute') this.toggleMute();
-      else if (k === 'pause') this.onEscape();
+      else if (k === 'pause') this.onPauseKey();
       else if (k === 'restart') {
         if (this.screen === 'none' || this.screen === 'pause' || this.screen === 'results') this.restart();
       } else if (k === 'skip') {
         if (this.screen === 'none') this.skipSection();
       } else if (k === 'confirm') this.primary()?.click();
     };
-    window.addEventListener('keydown', (e) => {
+    if (__DEV_TOOLS__) window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyU' && e.ctrlKey && e.shiftKey) {
         e.preventDefault();
         d.progress.unlockAll();
@@ -188,10 +188,7 @@ export class UIManager {
         <div class="foot">${this.d.touch ? 'Drag to steer · Tap HOP' : 'Mouse or A / D to steer · Click or Space to hop'} · ★ ${p.totalStars}/${TOTAL_STARS}</div>
       </div>`;
     this.bind(el, {
-      play: () => {
-        if (p.firstTime('story-prologue')) this.showStory('prologue', STORY.prologue, () => this.playCampaign(next));
-        else this.playCampaign(next);
-      },
+      play: () => this.playCampaign(next),
       levels: () => this.showLevels(),
       daily: () => this.showDaily(),
       skins: () => this.showSkins(),
@@ -241,7 +238,8 @@ export class UIManager {
     const p = this.d.progress;
     if (!p.isUnlocked(id, mode)) return;
     const w = worldOf(id);
-    if (mode === 'normal' && p.firstTime(`world-intro-${w.id}`)) {
+    // World 1 opens straight on the ice: one click from the title to playing.
+    if (mode === 'normal' && w.id > 1 && p.firstTime(`world-intro-${w.id}`)) {
       this.showStory(`world-${w.id}`, [w.intro], () => this.playCampaign(id, mode), w);
       return;
     }
@@ -410,7 +408,7 @@ export class UIManager {
     if (g.levels.state !== 'cleared') this.toast('Section skipped — this run earns <b>Bronze</b>', 3000);
   }
 
-  private onEscape(): void {
+  private onPauseKey(): void {
     switch (this.screen) {
       case 'none':
         if (this.session) this.openPause();
@@ -493,7 +491,7 @@ export class UIManager {
           <div class="box"><h4>PC</h4>
             Steer: <b>Mouse</b> or <span class="kbd">A</span> <span class="kbd">D</span><br/>
             Hop: <b>Click</b> or <span class="kbd">Space</span><br/>
-            <span class="kbd">R</span> restart · <span class="kbd">Esc</span> pause · <span class="kbd">M</span> mute</div>
+            <span class="kbd">R</span> restart · <span class="kbd">P</span> pause · <span class="kbd">M</span> mute</div>
           <div class="box"><h4>MOBILE</h4>
             Steer: <b>Drag</b> anywhere<br/>
             Hop: <b>Tap HOP</b> or a 2nd finger<br/>
@@ -656,6 +654,8 @@ export class UIManager {
       next: () => {
         if (worldDone && w === 4 && mode === 'normal' && p.firstTime('story-ending')) {
           this.showStory('ending', STORY.ending, () => this.showLevels());
+        } else if (id === 101 && p.firstTime('story-prologue')) {
+          this.showStory('prologue', STORY.prologue, () => void goNext());
         } else void goNext();
       },
       replay: () => this.restart(),
@@ -1202,6 +1202,8 @@ export class UIManager {
   }
 
   private show(id: ScreenId, el: HTMLElement): void {
+    // Tips belong to the track: they would cover the headline.
+    if (id === 'pause' || id === 'results' || id === 'story') this.root.querySelectorAll('.toast').forEach((x) => x.remove());
     this.closeScreen();
     this.screen = id;
     this.screenEl = el;

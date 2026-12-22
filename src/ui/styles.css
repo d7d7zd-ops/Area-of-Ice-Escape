@@ -320,3 +320,4 @@
 @media (min-width: 861px) { .shop-grid.skins { grid-template-columns: repeat(6, 1fr); } }
 @media (max-width: 560px) { .reward { width: 100%; } }
 @media (max-width: 560px) { .badge.shield span { display: none; } }
+.item .btn.small { white-space: nowrap; padding-inline: 0.8em; }

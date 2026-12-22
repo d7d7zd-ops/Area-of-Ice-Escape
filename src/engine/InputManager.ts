@@ -224,9 +224,10 @@ export class InputManager {
   private onKeyDown = (e: KeyboardEvent): void => {
     const c = e.code;
     // Typing a name must never trigger shortcuts (R would throw the finished run away).
-    if (c !== 'Escape' && (e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
-    if (c === 'Escape' || c === 'KeyP') {
-      this.onMetaKey?.('pause');
+    if ((e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
+    // Not Escape: on game portals it leaves fullscreen.
+    if (c === 'KeyP') {
+      if (!e.repeat) this.onMetaKey?.('pause');
       return;
     }
     if (c === 'KeyR') {
