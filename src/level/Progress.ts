@@ -81,7 +81,7 @@ const fresh = (): SaveData => ({
   unlockAll: false,
   adUnlocks: [],
   skin: 'black-cat',
-  trail: 'ice-mist',
+  trail: 'none',
   daily: {},
   hints: [],
   totalDeaths: 0,
@@ -138,6 +138,13 @@ export class Progress {
         for (const id of keep) if (!this.d.adUnlocks.includes(`skin:${id}`)) this.d.adUnlocks.push(`skin:${id}`);
       }
       this.d.hints.push('skins-2');
+      this.save();
+    }
+    // The trails were remade: whoever wore an old one gets the new one with the same unlock rule.
+    if (!this.d.hints.includes('trails-2')) {
+      const heir: Record<string, TrailId> = { 'neon-cyan': 'snow', flame: 'cloud', rainbow: 'rainbow' };
+      this.d.trail = heir[this.d.trail] ?? 'none';
+      this.d.hints.push('trails-2');
       this.save();
     }
     // Generated levels got new layouts: old times mean nothing there. Medals and stars stay earned.
@@ -314,7 +321,7 @@ export class Progress {
   }
 
   get trail(): TrailId {
-    return this.isTrailUnlocked(this.d.trail) ? this.d.trail : 'ice-mist';
+    return this.isTrailUnlocked(this.d.trail) ? this.d.trail : 'none';
   }
 
   equipSkin(id: SkinId): boolean {

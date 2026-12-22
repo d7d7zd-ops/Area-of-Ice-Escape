@@ -15,8 +15,8 @@ import { FROST_LEVELS, FrostEnergy, gradeFor } from '../src/level/FrostEnergy';
 import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson, type Tip } from '../src/level/levels/practice';
 import { Camera } from '../src/engine/Camera';
 import { nitroFlow } from '../src/level/NitroFlow';
-import { NO_PERK, PERKS } from '../src/config/perks';
-import { SKINS, type SkinId } from '../src/config/cosmetics';
+import { NO_PERK, PERKS, TRAIL_PERKS, perkOf } from '../src/config/perks';
+import { SKINS, TRAILS, type SkinId } from '../src/config/cosmetics';
 import { medalsFor, Progress } from '../src/level/Progress';
 import { GridBuilder } from '../src/level/levels/builder';
 import { TileType, type EntityConfig, type LevelData } from '../src/level/types';
@@ -598,6 +598,17 @@ const sim = (level: LevelData): Sim => {
 
   const p = new Progress();
   check('skins: a new player owns only the black cat', new Set(SKINS.map((s) => s.unlock.kind === 'free')).size === 2 && SKINS.filter((s) => s.unlock.kind === 'free').length === 1 && SKINS.every((s) => PERKS[s.id].text) && p.skin === 'black-cat');
+}
+
+// ---- Trails ----
+{
+  check('trails: none by default, five to earn, each with a perk', new Progress().trail === 'none' && TRAILS.length === 6 && TRAILS.filter((t) => t.unlock.kind === 'free').length === 1 && TRAILS.every((t) => t.id === 'none' || !!TRAIL_PERKS[t.id].text));
+  check('trails: no trail adds nothing', perkOf('frog', 'none') === PERKS.frog);
+  const both = perkOf('black-cat', 'cloud');
+  check('trails: character and trail add up', Math.abs(both.coyote - PERKS['black-cat'].coyote * 1.3) < 1e-9 && perkOf('golden-crown', 'rainbow').magnet > PERKS['golden-crown'].magnet && perkOf('sheep', 'snow').cushion);
+  // A trail must stay weaker than the character with the same talent.
+  const pairs = [['seal', 'snow', 'crack'], ['black-cat', 'cloud', 'coyote'], ['penguin', 'water', 'turn'], ['cyber-skater', 'phantom', 'hopCooldown'], ['golden-crown', 'rainbow', 'magnet']] as const;
+  check('trails: weaker than characters', pairs.every(([s, t, k]) => Math.abs(TRAIL_PERKS[t][k] - NO_PERK[k]) < Math.abs(PERKS[s][k] - NO_PERK[k]) * 0.5));
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');

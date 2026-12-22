@@ -1,6 +1,6 @@
 import { DEATH_HITSTOP, DEATH_RESPAWN_AT, FIXED_DT, HOP_DISTANCE, SPAWN_POP_TIME, THEMES } from './config/constants';
 import type { SkinId, TrailId } from './config/cosmetics';
-import { NO_PERK, PERKS } from './config/perks';
+import { NO_PERK, perkOf } from './config/perks';
 import { PRISM } from './render/EntityRenderer';
 import { skinColors, type Mood } from './render/SkinRenderer';
 import { Trail } from './render/TrailRenderer';
@@ -86,7 +86,7 @@ export class Game {
   private roll = 0;
   /** Equipped cosmetics. */
   skin: SkinId = 'black-cat';
-  trailStyle: TrailId = 'ice-mist';
+  trailStyle: TrailId = 'none';
   /** UI hooks. */
   onCleared: ((r: { time: number; deaths: number; starIds: number[]; newBest: boolean; skipped: boolean; style: number | null }) => void) | null = null;
   onDeath: ((cause: DeathCause) => void) | null = null;
@@ -139,7 +139,7 @@ export class Game {
 
   restartLevel(sameRun = false): void {
     // Demos follow a route timed for the plain rules.
-    const perk = this.demo ? NO_PERK : PERKS[this.skin];
+    const perk = this.demo ? NO_PERK : perkOf(this.skin, this.trailStyle);
     this.player.perk = this.assist.perk = perk;
     this.levels.setPerk(perk);
     this.trail.clear();

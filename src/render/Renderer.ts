@@ -135,7 +135,7 @@ export class Renderer {
     this.ents.drawGround(view.world, pal, view.time, this.baker.coast);
     this.drawCoins(view);
     this.drawCheckpoints(view);
-    if (view.player.visible) drawTrail(ctx, view.trail.trail, view.trail.style, view.trail.now, view.player.pos);
+    if (view.player.visible) drawTrail(ctx, view.trail.trail, view.trail.style, view.trail.now, view.player.pos, view.player.skin);
     this.ents.drawUpright(view.world, pal, view.time);
     this.drawParticles(particles);
     this.drawGhost(view);

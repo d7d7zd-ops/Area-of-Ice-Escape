@@ -1,7 +1,7 @@
 /** Character skins (ids are stored in saves, so they keep their old names) and ice trails (procedurally drawn; unlock rules evaluated by the save system). */
 
 export type SkinId = 'black-cat' | 'frost-cube' | 'penguin' | 'cyber-skater' | 'lava-core' | 'golden-crown' | 'phantom-prism' | 'seal' | 'capybara' | 'frog' | 'sheep';
-export type TrailId = 'ice-mist' | 'neon-cyan' | 'flame' | 'rainbow' | 'pixel-sparks';
+export type TrailId = 'none' | 'rainbow' | 'phantom' | 'snow' | 'cloud' | 'water';
 
 export type UnlockRule =
   | { kind: 'free' }
@@ -43,10 +43,12 @@ export const SKINS: SkinDef[] = [
   { id: 'phantom-prism', name: 'Astro Cat', unlock: { kind: 'ad' }, body: '#C9B6FF', accent: '#7A5CFF' },
 ];
 
+/** In the order players usually earn them. What each one can do is in perks.ts. */
 export const TRAILS: TrailDef[] = [
-  { id: 'ice-mist', name: 'Ice Mist', unlock: { kind: 'free' } },
-  { id: 'neon-cyan', name: 'Neon Cyan', unlock: { kind: 'stars', count: 6 } },
-  { id: 'flame', name: 'Flame Trail', unlock: { kind: 'stars', count: 18 } },
-  { id: 'rainbow', name: 'Rainbow Ribbon', unlock: { kind: 'stars', count: 60 } },
-  { id: 'pixel-sparks', name: 'Pixel Sparks', unlock: { kind: 'ad' } },
+  { id: 'none', name: 'No Trail', unlock: { kind: 'free' } },
+  { id: 'snow', name: 'Flying Snow', unlock: { kind: 'stars', count: 6 } },
+  { id: 'cloud', name: 'Drifting Cloud', unlock: { kind: 'stars', count: 18 } },
+  { id: 'water', name: 'Flowing Water', unlock: { kind: 'clear', level: 208 } },
+  { id: 'phantom', name: 'Phantom', unlock: { kind: 'gold', count: 20 } },
+  { id: 'rainbow', name: 'Rainbow', unlock: { kind: 'stars', count: 60 } },
 ];

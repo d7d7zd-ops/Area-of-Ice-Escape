@@ -1,7 +1,7 @@
-import type { SkinId } from './cosmetics';
+import type { SkinId, TrailId } from './cosmetics';
 
 /**
- * Small advantage of a character. Every field only ever makes things easier, so a level the solver
+ * Small advantage of a character or a trail. Every field only ever makes things easier, so a level the solver
  * proves without a perk stays beatable with one (scripts/perks.ts replays them all to be sure).
  */
 export interface Perk {
@@ -51,4 +51,34 @@ export const PERKS: Record<SkinId, PerkDef> = {
   sheep: perk('Woolly cushion', 'Bounces off one saw or spike hit per run', { cushion: true }),
   'golden-crown': perk('Royal magnet', 'Collects stars and keys from farther away', { magnet: 0.8 }),
   'phantom-prism': perk('Low gravity', 'Floats 50% longer between crystal hops', { airChain: 1.5 }),
+};
+
+/** Trails help too, but much less than characters. Both add up. */
+export const TRAIL_PERKS: Record<Exclude<TrailId, 'none'>, PerkDef> = {
+  snow: perk('Deep frost', 'Thin ice holds 20% longer', { crack: 1.2 }),
+  cloud: perk('Light step', 'Clings to edges 30% longer before falling', { coyote: 1.3 }),
+  water: perk('Smooth flow', 'Turns 3% tighter on ice', { turn: 1.03 }),
+  phantom: perk('Fast fade', 'Hop recharges 6% faster', { hopCooldown: 0.94 }),
+  rainbow: perk('Lucky glow', 'Collects stars and keys from a bit farther away', { magnet: 0.25 }),
+};
+
+/** Perks of a character and a trail together. */
+export const perkOf = (skin: SkinId, trail: TrailId): Perk => {
+  const a: Perk = PERKS[skin];
+  if (trail === 'none') return a;
+  const b: Perk = TRAIL_PERKS[trail];
+  return {
+    coyote: a.coyote * b.coyote,
+    turn: a.turn * b.turn,
+    hopRange: a.hopRange * b.hopRange,
+    hopCooldown: a.hopCooldown * b.hopCooldown,
+    airChain: a.airChain * b.airChain,
+    wind: a.wind * b.wind,
+    avalanche: a.avalanche * b.avalanche,
+    crack: a.crack * b.crack,
+    lavaGrace: a.lavaGrace + b.lavaGrace,
+    magnet: a.magnet + b.magnet,
+    shieldDeaths: Math.min(a.shieldDeaths, b.shieldDeaths),
+    cushion: a.cushion || b.cushion,
+  };
 };

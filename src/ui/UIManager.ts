@@ -1,7 +1,7 @@
 import { SKINS, TRAILS, type SkinId, type TrailId } from '../config/cosmetics';
 import { sound } from '../audio/SoundEngine';
 import type { DeathCause, Game } from '../Game';
-import { PERKS } from '../config/perks';
+import { PERKS, TRAIL_PERKS, type PerkDef } from '../config/perks';
 import { SKIP_DEATHS } from '../level/Assist';
 import { solveLevel } from '../level/Bot';
 import { STORY, WORLDS, getLevel, ghostKeyOf, levelLabel, nextLevelId, parOf, worldOf, type WorldDef } from '../level/campaign/worlds';
@@ -11,7 +11,7 @@ import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson } from '../level/
 import { MEDAL_ORDER, bestMedal, ruleLabel, type Medal, type Mode, type Progress, type RunOutcome } from '../level/Progress';
 import type { LevelData } from '../level/types';
 import { drawSkin } from '../render/SkinRenderer';
-import { Trail, drawTrail } from '../render/TrailRenderer';
+import { TRAIL_LIFE, Trail, drawTrail } from '../render/TrailRenderer';
 import { sdk } from '../sdk/CrazyGamesSDK';
 import './styles.css';
 
@@ -595,9 +595,6 @@ export class UIManager {
       ['gold', `Finish under ${fmt(lv.parTime)}`],
       ['platinum', 'No deaths + all 3 ★'],
     ];
-    const unlocks = [
-      ...out.unlockedTrails.map((k) => TRAILS.find((x) => x.id === k)!.name),
-    ];
     const notes: string[] = [];
     const opened: string[] = [];
     if (r.skipped) notes.push('Section skipped: Bronze only. Replay it to earn the other medals!');
@@ -605,7 +602,10 @@ export class UIManager {
       const { name, unlock } = SKINS.find((x) => x.id === k)!;
       notes.push(`<span class="friend"><canvas width="192" height="144" data-prev="${k}"></canvas><span>${unlock.kind === 'world' ? 'A new friend joins you' : 'New character'}: <b>${name}</b>!<br/><small><b>${PERKS[k].name}:</b> ${PERKS[k].text}</small></span><button class="btn small primary" data-wear="${k}">Play as</button></span>`);
     }
-    if (unlocks.length) notes.push(`Unlocked: ${unlocks.join(', ')}!`);
+    for (const k of out.unlockedTrails) {
+      if (k === 'none') continue;
+      notes.push(`<span class="friend"><canvas width="192" height="144" data-prev="${k}"></canvas><span>New trail: <b>${TRAILS.find((x) => x.id === k)!.name}</b>!<br/><small><b>${TRAIL_PERKS[k].name}:</b> ${TRAIL_PERKS[k].text}</small></span><button class="btn small primary" data-trail="${k}">Equip</button></span>`);
+    }
     if (mode === 'normal' && out.firstClear && p.isWorldMastered(w) && this.justMastered(w)) opened.push('<b>Hard</b>', '<b>One Life</b>');
     if (worldDone && mode === 'normal' && w < 4) opened.push(`<b>${WORLDS[w]!.name}</b>`);
     if (opened.length) notes.push(`World ${w}: ${opened.join(', ')} unlocked!`);
@@ -667,9 +667,20 @@ export class UIManager {
         });
       }),
     );
+    el.querySelectorAll<HTMLButtonElement>('[data-trail]').forEach((b) =>
+      b.addEventListener('click', () => {
+        sound.click();
+        p.equipTrail(b.dataset.trail as TrailId);
+        this.d.game.trailStyle = p.trail;
+        el.querySelectorAll<HTMLButtonElement>('[data-trail]').forEach((o) => {
+          o.disabled = o === b;
+          o.textContent = o === b ? 'Equipped' : 'Equip';
+        });
+      }),
+    );
     this.setHud(false);
     this.show('results', el);
-    this.drawPreviews(el, 'skins');
+    this.drawPreviews(el);
   }
 
   private masteredShown = new Set<number>();
@@ -923,6 +934,7 @@ export class UIManager {
       this.shopTab === 'skins'
         ? SKINS.map((s) => ({ id: s.id, name: s.name, rule: s.unlock, unlocked: p.isSkinUnlocked(s.id), equipped: p.skin === s.id }))
         : TRAILS.map((t) => ({ id: t.id, name: t.name, rule: t.unlock, unlocked: p.isTrailUnlocked(t.id), equipped: p.trail === t.id }));
+    const perks: Partial<Record<string, PerkDef>> = this.shopTab === 'skins' ? PERKS : TRAIL_PERKS;
     // Ad rewards only exist where a real ad can play; items already unlocked stay.
     const adsOn = sdk.available || import.meta.env.DEV;
     const shown = items.filter((it) => it.rule.kind !== 'ad' || it.unlocked || adsOn);
@@ -930,14 +942,14 @@ export class UIManager {
       <div class="shop-head"><button class="btn small" data-act="back">Back</button><div class="h1" style="margin:0">Skins</div><div class="badge">★ ${p.totalStars}/${TOTAL_STARS}</div></div>
       <div class="tabs">
         <button class="tab ${this.shopTab === 'skins' ? 'on' : ''}" data-tab="skins">CHARACTERS</button>
-        <button class="tab ${this.shopTab === 'trails' ? 'on' : ''}" data-tab="trails">ICE TRAILS</button>
+        <button class="tab ${this.shopTab === 'trails' ? 'on' : ''}" data-tab="trails">TRAILS</button>
       </div>
-      <div class="shop-grid">${shown
+      <div class="shop-grid ${this.shopTab}">${shown
         .map(
           (it) => `<div class="item ${it.equipped ? 'equipped' : ''}">
-            <canvas width="192" height="144" data-prev="${it.id}"></canvas>
+            <canvas width="384" height="288" data-prev="${it.id}"></canvas>
             <div class="name">${it.name}</div>
-            ${it.id in PERKS ? `<div class="perk"><b>${PERKS[it.id as SkinId].name}</b>${PERKS[it.id as SkinId].text}</div>` : ''}
+            <div class="perk">${perks[it.id] ? `<b>${perks[it.id]!.name}</b>${perks[it.id]!.text}` : 'Plain skating, no bonus'}</div>
             <div class="req">${it.unlocked ? (it.equipped ? 'Equipped' : 'Unlocked') : [ruleLabel(it.rule), p.ruleProgress(it.rule)].filter(Boolean).join(' · ')}</div>
             ${
               it.equipped
@@ -986,31 +998,57 @@ export class UIManager {
     this.drawPreviews(panel);
   }
 
-  private drawPreviews(panel: HTMLElement, tab = this.shopTab): void {
+  private drawPreviews(panel: HTMLElement): void {
+    const live: ((now: number) => void)[] = [];
     panel.querySelectorAll<HTMLCanvasElement>('canvas[data-prev]').forEach((c) => {
       const ctx = c.getContext('2d');
       if (!ctx) return;
       const id = c.dataset.prev!;
-      ctx.clearRect(0, 0, c.width, c.height);
-      const s = 48; // px per tile
-      ctx.save();
-      ctx.scale(s, s);
-      if (tab === 'trails') {
-        const tr = new Trail();
-        for (let i = 0; i <= 24; i++) {
-          const u = i / 24;
-          tr.push({ x: 0.5 + u * 2.6, y: 1.6 + Math.sin(u * Math.PI * 1.5) * 0.7 }, u * 0.42);
-        }
-        drawTrail(ctx, tr, id as TrailId, 0.44, null);
-        ctx.translate(3.25, 1.6 + Math.sin(Math.PI * 1.5) * 0.7);
-        drawSkin(ctx, this.d.progress.skin, 0.62, 0);
-      } else {
-        ctx.translate(2, 1.5);
-        ctx.rotate(-0.3);
-        drawSkin(ctx, id as SkinId, 1.3, 0.4, -0.3);
+      const s = c.width / 4; // px per tile
+      const paint = (draw: () => void): void => {
+        ctx.clearRect(0, 0, c.width, c.height);
+        ctx.save();
+        ctx.scale(s, s);
+        draw();
+        ctx.restore();
+      };
+      if (!TRAILS.some((t) => t.id === id)) {
+        paint(() => {
+          ctx.translate(2, 1.5);
+          ctx.rotate(-0.3);
+          drawSkin(ctx, id as SkinId, 1.3, 0.4, -0.3);
+        });
+        return;
       }
-      ctx.restore();
+      // The character skates laps, leaving the real trail.
+      const skin = this.d.progress.skin;
+      const at = (t: number): { x: number; y: number } => ({ x: 2 + Math.cos(t * 3.1) * 1.3, y: 1.55 + Math.sin(t * 3.1) * 0.85 });
+      const tr = new Trail();
+      let t = 0;
+      live.push((now) => {
+        if (now - t > TRAIL_LIFE) t = now - TRAIL_LIFE;
+        for (; t <= now; t += 1 / 60) tr.push(at(t), t);
+        tr.prune(now);
+        const p = at(now);
+        const q = at(now + 0.02);
+        const heading = Math.atan2(q.y - p.y, q.x - p.x);
+        paint(() => {
+          drawTrail(ctx, tr, id as TrailId, now, p, skin);
+          ctx.translate(p.x, p.y - 0.12);
+          ctx.rotate(heading);
+          drawSkin(ctx, skin, 0.74, now, heading, { curl: 1, roll: now * 7.5 });
+        });
+      });
     });
+    if (!live.length) return;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const start = performance.now() - 1500;
+    const frame = (ms: number): void => {
+      if (!panel.isConnected) return;
+      for (const f of live) f(Math.max(0, ms - start) / 1000);
+      if (!still) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   }
 
   // ================================================================ HUD + helpers
