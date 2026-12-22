@@ -5,6 +5,7 @@ import { chapter2Defs } from '../levels/chapter2';
 import { chapter3Defs } from '../levels/chapter3';
 import { world1Hand } from '../levels/world1';
 import { world2Hand } from '../levels/world2';
+import { world3Hand } from '../levels/world3';
 import type { LevelDef } from '../levels/course';
 import type { LevelData } from '../types';
 import { BAKED } from './baked';
@@ -111,19 +112,19 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
     entries: [
       hand(9),
       gen('Lily Pads', 0.45, ['raft', 'gaps']),
-      gen('Firefly Ferry', 0.5, ['raft', 'air', 'saws']),
+      hand(world3Hand.fireflyFerry()),
       hand(10),
       gen('Wisp Mirror', 0.45, ['curse', 'nitro']),
       gen('Topsy Grove', 0.5, ['curse', 'apex', 'cracked']),
-      gen('Moonlit Ferry', 0.55, ['raft', 'curse', 'spikes']),
+      hand(world3Hand.moonlitFerry()),
       gen('Spirit Beams', 0.6, ['laser', 'curse', 'gaps']),
       gen('Hollow Roots', 0.6, ['cracked', 'air', 'raft']),
       gen('Mushroom Ring', 0.65, ['saws', 'sweepers', 'curse']),
-      gen('Glowcap Gauntlet', 0.65, ['spikes', 'laser', 'raft']),
+      hand(world3Hand.glowcapGauntlet()),
       gen('Spirit Stampede', 0.6, ['curse', 'nitro', 'gaps'], { avalanche: true }),
       gen('Elder Tree', 0.7, ['raft', 'curse', 'laser', 'air']),
       gen('Starlit Crossing', 0.72, ALL),
-      gen('Queen of Wisps', 0.75, ['raft', 'curse', 'laser', 'air', 'saws', 'spikes'], { rows: 5 }),
+      hand(world3Hand.queenOfWisps()),
     ],
   },
   {

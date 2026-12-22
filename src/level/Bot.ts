@@ -218,7 +218,7 @@ export const runBot = (
         lv.respawnReset();
         p.reset(lv.activeCheckpoint);
         const w2 = waits.slice();
-        w2[respawnAt] = respawnWait;
+        w2[stopOrdinal(route, respawnAt)] = respawnWait;
         bot = new Bot(route, w2, stopIndex(route, respawnAt));
       }
     }
@@ -235,7 +235,7 @@ const stopOrdinal = (route: BotRoute, k: number): number => {
 /** Route index of the k-th stop step. */
 const stopIndex = (route: BotRoute, k: number): number => {
   let n = -1;
-  for (let i = 0; i < route.length; i++) if (route[i]!.stop && route[i]!.cp !== false && ++n === k) return i;
+  for (let i = 0; i < route.length; i++) if (route[i]!.stop && route[i]!.cp && ++n === k) return i;
   return route.length;
 };
 
@@ -244,7 +244,7 @@ const stopIndex = (route: BotRoute, k: number): number => {
  * respawn at every checkpoint, the next stop must be reachable after waiting at most `maxWait`.
  */
 export const verifyRespawns = (level: LevelData, route: BotRoute, maxWait = 1.4, baseWaits: number[] = []): { ok: boolean; failedAt: number[] } => {
-  const cps = route.filter((s) => s.stop && s.cp !== false).length;
+  const cps = route.filter((s) => s.stop && s.cp).length;
   const failedAt: number[] = [];
   const waitsBase = baseWaits.length ? baseWaits : solveLevel(level, route).waits;
   for (let k = 1; k < cps; k++) {
