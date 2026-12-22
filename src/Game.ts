@@ -310,7 +310,6 @@ export class Game {
         case 'crystal':
           sound.crystal();
           this.particles.puff(ev.at.x, ev.at.y, 12, '#FF5CF0', 3);
-          this.addFx('ring', ev.at.x, ev.at.y, '#FF8DF3', 0.45, undefined, 1.2);
           break;
         case 'lantern':
           sound.lantern();
@@ -319,7 +318,6 @@ export class Game {
         case 'prism':
           sound.prism(ev.color);
           this.particles.puff(ev.at.x, ev.at.y, 12, PRISM[ev.color], 3);
-          this.addFx('ring', ev.at.x, ev.at.y, PRISM[ev.color], 0.5, undefined, 1.8);
           break;
         case 'key':
           sound.key();
@@ -328,14 +326,12 @@ export class Game {
         case 'star':
           sound.star();
           this.particles.burstShards(ev.at.x, ev.at.y, ['#FFD400', '#FFF3A0'], 10);
-          this.addFx('ring', ev.at.x, ev.at.y, '#FFE14D', 0.5, undefined, 1.6);
           this.addFx('text', ev.at.x, ev.at.y, '#FFE14D', 1.0, '+★', 0.6);
           break;
         case 'checkpoint':
           this.frost.checkpoint();
           sound.checkpoint();
           this.particles.puff(p.pos.x, p.pos.y, 14, '#33E1FF', 3);
-          this.addFx('ring', ev.cp.pos.x, ev.cp.pos.y, '#33E1FF', 0.6, undefined, 2.2);
           this.addFx('text', ev.cp.pos.x, ev.cp.pos.y - 0.6, '#BFF6FF', 1.1, this.assist.checkpoint() ? 'NEW SHIELD!' : 'CHECKPOINT', 0.42);
           break;
         case 'finish':
@@ -344,7 +340,6 @@ export class Game {
           sound.victory();
           this.newBest = this.ghostEnabled && !this.assist.skipped ? this.ghost.finish(lv.time) : false;
           for (let i = 0; i < 7; i++) this.particles.burstShards(p.pos.x, p.pos.y, ['#FF2E63', '#FFD400', '#5CE1E6', '#FFFFFF', '#A855F7', '#7CFF6B'], 10);
-          this.addFx('ring', p.pos.x, p.pos.y, '#FFFFFF', 0.7, undefined, 3);
           break;
         default:
           break;
@@ -523,7 +518,6 @@ export class Game {
     sound.crystal();
     this.camera.shake(0.12, 0.15);
     this.particles.burstShards(x, y, ['#DFFBFF', '#8FF6FF', '#FFFFFF'], 12);
-    this.addFx('ring', x, y, '#BFF6FF', 0.6, undefined, 1.8);
     this.addFx('text', x, y, '#BFF6FF', 1.1, 'SAVED!', 0.5);
   }
 
@@ -542,7 +536,7 @@ export class Game {
     for (const e of f.events) {
       if (e.kind === 'full') {
         sound.frostFull();
-        this.addFx('ring', p.pos.x, p.pos.y, '#FFE14D', 0.5, undefined, 1.6);
+        this.addFx('text', p.pos.x, p.pos.y, '#FFE14D', 0.9, 'READY!', 0.45);
         this.onFrostFull?.();
       } else {
         sound.chain(e.combo);
@@ -554,7 +548,6 @@ export class Game {
 
   private onFrostSpent(kind: 'hop' | 'rush'): void {
     const { x, y } = this.player.pos;
-    this.addFx('ring', x, y, '#FFE14D', 0.45, undefined, 2);
     this.particles.burstShards(x, y, ['#FFE14D', '#FFFFFF', '#8FF6FF'], 8);
     if (kind === 'rush') {
       sound.rush();
@@ -658,7 +651,7 @@ export class Game {
         hopFlash: this.hopFlash,
         curl: this.curl,
         roll: this.roll,
-        shield: this.assist.shield ? 1 : this.assist.immunity > 0 ? 0.35 + 0.35 * Math.sin(this.simTime * 24) : 0,
+        blink: this.assist.immunity > 0 && Math.sin(this.simTime * 24) < 0,
         frost: this.frost.enabled ? this.frost.energy : null,
         action: p.hopUnlocked ? 'HOP' : 'RUSH',
         skin: this.skin,
@@ -689,9 +682,9 @@ export class Game {
   }
 
   /** Snapshot for the DOM HUD. */
-  get hud(): { id: number; name: string; deaths: number; time: number; stars: number; starsTotal: number; par: number; canSkip: boolean; skipped: boolean; style: number | null; combo: number } {
+  get hud(): { id: number; name: string; deaths: number; time: number; stars: number; starsTotal: number; par: number; canSkip: boolean; skipped: boolean; style: number | null; combo: number; energy: number; shield: boolean } {
     const lv = this.levels;
-    return { id: lv.level.id, name: lv.level.name, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, starsTotal: lv.world.stars.length, par: lv.level.parTime, canSkip: this.assist.canSkip(lv), skipped: this.assist.skipped, style: this.frost.enabled ? this.frost.points : null, combo: this.frost.combo };
+    return { id: lv.level.id, name: lv.level.name, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, starsTotal: lv.world.stars.length, par: lv.level.parTime, canSkip: this.assist.canSkip(lv), skipped: this.assist.skipped, style: this.frost.enabled ? this.frost.points : null, combo: this.frost.combo, energy: this.frost.energy, shield: this.assist.shield };
   }
 }
 

@@ -18,7 +18,7 @@ import type { ParticleSystem } from './ParticleSystem';
 
 /** World-space feedback effect. */
 export interface FxItem {
-  kind: 'ring' | 'text';
+  kind: 'text';
   x: number;
   y: number;
   age: number;
@@ -57,8 +57,8 @@ export interface FrameView {
     mood: Mood;
     /** Falling off: 0 = just slipped, 1 = gone; null while alive. */
     fall: number | null;
-    /** Frost Shield bubble: 0 = none, 1 = full; flickers while immune after a rescue. */
-    shield: number;
+    /** Off-beat of the flicker while immune after a rescue. */
+    blink: boolean;
     /** Frost Energy 0..1, or null where the level has none. */
     frost: number | null;
     /** Label of the touch action button. */
@@ -377,25 +377,16 @@ export class Renderer {
     for (const f of view.fx) {
       const k = f.age / f.life;
       if (k >= 1) continue;
-      if (f.kind === 'ring') {
-        ctx.strokeStyle = f.color;
-        ctx.globalAlpha = 1 - k;
-        ctx.lineWidth = 0.12 * (1 - k) + 0.02;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, 0.3 + k * (f.size ?? 1.4), 0, Math.PI * 2);
-        ctx.stroke();
-      } else {
-        ctx.globalAlpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
-        ctx.font = `900 ${f.size ?? 0.5}px system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const yy = f.y - 0.6 - k * 0.9;
-        ctx.lineWidth = 0.1;
-        ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-        ctx.strokeText(f.text ?? '', f.x, yy);
-        ctx.fillStyle = f.color;
-        ctx.fillText(f.text ?? '', f.x, yy);
-      }
+      ctx.globalAlpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+      ctx.font = `900 ${f.size ?? 0.5}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const yy = f.y - 0.6 - k * 0.9;
+      ctx.lineWidth = 0.1;
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+      ctx.strokeText(f.text ?? '', f.x, yy);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text ?? '', f.x, yy);
     }
     ctx.globalAlpha = 1;
   }
@@ -479,7 +470,7 @@ export class Renderer {
     const r = VISUAL_R * pl.scale;
     const lift = pl.airborne ? 0.25 : 0;
 
-    // Diegetic hop cooldown ring under the feet.
+    // Hop cooldown under the feet: the only ring on the skater. Energy and shield are in the HUD.
     if (pl.hopUnlocked) {
       const ready = pl.hopReadiness >= 1;
       ctx.lineWidth = 0.07;
@@ -488,34 +479,10 @@ export class Renderer {
       ctx.arc(x, y + 0.05, 0.66, 0, Math.PI * 2);
       ctx.stroke();
       ctx.strokeStyle = ready ? 'rgba(255,255,255,0.85)' : 'rgba(80,230,255,0.9)';
+      ctx.lineWidth = 0.07 + 0.06 * pl.hopFlash; // swells for a moment when ready
       ctx.beginPath();
       ctx.arc(x, y + 0.05, 0.66, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pl.hopReadiness);
       ctx.stroke();
-      if (pl.hopFlash > 0) {
-        ctx.strokeStyle = `rgba(255,255,255,${pl.hopFlash})`;
-        ctx.lineWidth = 0.12 * pl.hopFlash + 0.03;
-        ctx.beginPath();
-        ctx.arc(x, y + 0.05, 0.66 + (1 - pl.hopFlash) * 0.35, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-
-    // Frost Energy: outer ring on a dark track, gold and pulsing when full.
-    if (pl.frost !== null) {
-      const full = pl.frost >= 1;
-      const fr = 0.84 + (full ? 0.04 * Math.sin(view.time * 10) : 0);
-      ctx.lineWidth = 0.13;
-      ctx.strokeStyle = 'rgba(8,20,50,0.5)';
-      ctx.beginPath();
-      ctx.arc(x, y + 0.05, fr, 0, Math.PI * 2);
-      ctx.stroke();
-      if (pl.frost > 0) {
-        ctx.lineWidth = 0.08;
-        ctx.strokeStyle = full ? '#FFE14D' : '#F2FCFF';
-        ctx.beginPath();
-        ctx.arc(x, y + 0.05, fr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pl.frost);
-        ctx.stroke();
-      }
     }
 
     // Contact shadow
@@ -529,18 +496,9 @@ export class Renderer {
     // Lean into the drift: body faces slightly past the velocity.
     const lean = pl.heading + pl.slip * 0.6;
     ctx.rotate(lean);
+    if (pl.blink) ctx.globalAlpha = 0.35;
     drawSkin(ctx, pl.skin, r * skinScale(pl.skin), view.time, lean, { curl: pl.curl, roll: pl.roll, mood: pl.mood });
     ctx.restore();
-
-    if (pl.shield > 0) {
-      ctx.fillStyle = `rgba(190,245,255,${0.22 * pl.shield})`;
-      ctx.strokeStyle = `rgba(255,255,255,${0.95 * pl.shield})`;
-      ctx.lineWidth = 0.06;
-      ctx.beginPath();
-      ctx.arc(x, y - 0.12 - lift, 0.56, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
 
     // Close over the rolling ball, higher over the ears of a standing friend.
     drawHalo(ctx, pl.halo, x, y - 0.12 - lift - (0.88 - 0.2 * pl.curl) * pl.scale, view.time, pl.scale);

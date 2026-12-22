@@ -290,7 +290,12 @@
 }
 
 /* ---------------------------------------------------------------- Frost Energy */
-.badge.style { color: var(--cyan-hi); }
+.badge.style { color: #fff; background: linear-gradient(90deg, rgba(38, 150, 214, 0.95) var(--energy, 0%), rgba(8, 20, 50, 0.72) var(--energy, 0%)); }
+.badge.style.full { color: #2b1d00; background: var(--gold); border-color: #fff; animation: ready 0.7s ease-in-out infinite alternate; }
+@keyframes ready { to { transform: scale(1.08); } }
+.badge.shield { display: flex; align-items: center; gap: 0.35em; color: #0b2a4a; background: #bff6ff; border-color: #fff; }
+.badge.shield.hidden { display: none; }
+.badge.shield svg { width: 1.1em; height: 1.1em; fill: #2a7fc0; }
 .style-row { margin-top: 0.4em; font-variant-numeric: tabular-nums; }
 .grade { font-size: 1.5em; font-weight: 900; margin: 0 0.15em; }
 .grade.g-S { color: var(--gold); text-shadow: 0 0 14px rgba(255, 212, 0, 0.7); }
@@ -314,3 +319,4 @@
 .reward.got { border-color: var(--cyan); }
 @media (min-width: 861px) { .shop-grid.skins { grid-template-columns: repeat(6, 1fr); } }
 @media (max-width: 560px) { .reward { width: 100%; } }
+@media (max-width: 560px) { .badge.shield span { display: none; } }

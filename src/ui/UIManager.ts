@@ -31,6 +31,7 @@ const ICONS = {
   pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
   restart: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/></svg>',
   lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5.5-3.4 9.3-8 11-4.6-1.7-8-5.5-8-11V5z"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
   heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg>',
 };
@@ -83,6 +84,7 @@ export class UIManager {
   private readonly hudPar: HTMLElement;
   private readonly skipBtn: HTMLButtonElement;
   private readonly hudStyle: HTMLElement;
+  private readonly hudShield: HTMLElement;
   private readonly hudStars: HTMLElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly layer: HTMLElement;
@@ -113,7 +115,9 @@ export class UIManager {
     timeBadge.append(this.hudTime, this.hudPar);
     this.hudStars = h('div', 'badge');
     this.hudStyle = h('div', 'badge style hidden');
-    left.append(this.hudLvl, this.hudDeaths, timeBadge, this.hudStars, this.hudStyle);
+    this.hudShield = h('div', 'badge shield hidden');
+    this.hudShield.innerHTML = `${ICONS.shield}<span>SHIELD</span>`;
+    left.append(this.hudLvl, this.hudDeaths, timeBadge, this.hudStars, this.hudShield, this.hudStyle);
     const right = h('div', 'hud-right');
     this.muteBtn = this.iconBtn(sound.muted ? ICONS.muted : ICONS.sound, 'Sound', () => this.toggleMute());
     right.append(this.muteBtn, this.iconBtn(ICONS.pause, 'Pause', () => this.openPause()), this.iconBtn(ICONS.restart, 'Restart (R)', () => this.restart()));
@@ -263,7 +267,7 @@ export class UIManager {
       for (const t of mechanicsIn(L.data).tips) {
         if ((TIPS[t].late || !p.record(TIPS[t].intro).cleared) && p.firstTime(`tip-${t}`)) tips.push(TIPS[t].text);
       }
-      if (frost && p.firstTime('tip-frost')) tips.push('<b>Frost Energy:</b> ride the edge, drift and slip past danger to fill your ring');
+      if (frost && p.firstTime('tip-frost')) tips.push('<b>Frost Energy:</b> ride the edge, drift and slip past danger to fill the <b>STYLE</b> bar up top');
       if (tips.length) this.toast(tips.join('<br/>'), 4000 + 1500 * tips.length);
     }
   }
@@ -1148,6 +1152,9 @@ export class UIManager {
     const style = s.style === null || s.skipped ? '' : `STYLE ${s.style}${s.combo > 1 ? ` ×${s.combo}` : ''}`;
     if (this.hudStyle.textContent !== style) this.hudStyle.textContent = style;
     this.hudStyle.classList.toggle('hidden', !style);
+    this.hudStyle.style.setProperty('--energy', `${Math.round(s.energy * 100)}%`);
+    this.hudStyle.classList.toggle('full', s.energy >= 1);
+    this.hudShield.classList.toggle('hidden', !s.shield);
     const practice = ses?.kind === 'practice';
     this.hudDeaths.classList.toggle('hidden', practice);
     this.hudStars.classList.toggle('hidden', practice);
