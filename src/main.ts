@@ -61,6 +61,7 @@ if (capture) {
     if (requested.id === 0) game.loadLevel(requested);
     else {
       progress.firstTime(`world-intro-${Math.floor(requested.id / 100)}`);
+      ui.skipLessons(requested.id);
       if (!progress.isUnlocked(requested.id)) progress.unlockAll();
       ui.playCampaign(requested.id);
     }

@@ -1,4 +1,6 @@
+import type { ThemeId } from '../config/constants';
 import { Storage } from '../engine/Storage';
+import { Music } from './Music';
 
 type Wave = OscillatorType;
 
@@ -19,6 +21,12 @@ export class SoundEngine {
   // Avalanche rumble loop.
   private rumbleGain: GainNode | null = null;
 
+  private music: Music | null = null;
+  private musicOut: GainNode | null = null;
+  private musicDuck: GainNode | null = null;
+  private theme: ThemeId | null = null;
+  private musicOff: boolean;
+
   private userMuted: boolean;
   /** Reasons the host has silenced audio (ad, hidden tab, attract demo), independent of the player's setting. */
   private hostReasons = new Set<string>();
@@ -29,6 +37,7 @@ export class SoundEngine {
 
   constructor() {
     this.userMuted = Storage.get<boolean>('muted', false);
+    this.musicOff = Storage.get<boolean>('musicOff', false);
     const unlock = (): void => {
       this.ensure();
       void this.ctx?.resume().catch(() => undefined);
@@ -51,6 +60,27 @@ export class SoundEngine {
     return this.userMuted;
   }
 
+  get musicEnabled(): boolean {
+    return !this.musicOff;
+  }
+
+  toggleMusic(): void {
+    this.musicOff = !this.musicOff;
+    Storage.set('musicOff', this.musicOff);
+    this.applyVolume();
+  }
+
+  /** Choose the tune; starts with the first user gesture. */
+  playMusic(theme: ThemeId): void {
+    this.theme = theme;
+    this.music?.setTheme(theme);
+  }
+
+  /** The attract demo silences effects only: menus keep their music. */
+  private get musicAudible(): boolean {
+    return !this.userMuted && !this.musicOff && ![...this.hostReasons].some((r) => r !== 'demo');
+  }
+
   /** Host-level mute for a named reason ('ad', 'hidden', 'demo'). */
   setHostMuted(m: boolean, reason = 'hidden'): void {
     if (m) this.hostReasons.add(reason);
@@ -62,6 +92,7 @@ export class SoundEngine {
     if (!this.ctx || !this.master) return;
     const v = this.userMuted || this.hostMuted ? 0 : 0.8;
     this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+    this.musicOut?.gain.setTargetAtTime(this.musicAudible ? 1.6 : 0, this.ctx.currentTime, 0.05);
   }
 
   private ensure(): AudioContext | null {
@@ -84,6 +115,15 @@ export class SoundEngine {
       this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.musicOut = ctx.createGain();
+      this.musicOut.gain.value = 0;
+      this.musicDuck = ctx.createGain();
+      this.musicDuck.connect(this.musicOut).connect(comp);
+      this.music = new Music(ctx, this.musicDuck, this.noise);
+      if (this.theme) this.music.setTheme(this.theme);
+      window.setInterval(() => {
+        if (ctx.state === 'running' && this.musicAudible) this.music?.schedule(ctx.currentTime + 0.25);
+      }, 60);
       this.applyVolume();
       this.startLoops();
       return ctx;
@@ -175,6 +215,7 @@ export class SoundEngine {
     const c = this.ctx;
     if (!c || !this.slideFilter || !this.slideGain) return;
     const moving = onIce && speed > 0.1;
+    this.music?.setDrive(moving && !this.hostReasons.has('demo'));
     const base = moving ? 0.035 + Math.min(speed, 8) * 0.004 : 0;
     const scrape = moving ? turn * turn * 0.11 : 0;
     const t = c.currentTime;
@@ -187,6 +228,7 @@ export class SoundEngine {
   updateRumble(level: number): void {
     const c = this.ctx;
     if (!c || !this.rumbleGain) return;
+    this.music?.setTension(this.hostReasons.has('demo') ? 0 : Math.max(0, Math.min(1, level)));
     this.rumbleGain.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.5, c.currentTime, 0.15);
   }
 
@@ -258,6 +300,11 @@ export class SoundEngine {
 
   /** Level clear: bright 4-step rising synth chord. */
   victory(): void {
+    // Let the fanfare through.
+    if (this.ctx && this.musicDuck) {
+      this.musicDuck.gain.setTargetAtTime(0.25, this.ctx.currentTime, 0.05);
+      this.musicDuck.gain.setTargetAtTime(1, this.ctx.currentTime + 1.4, 0.5);
+    }
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((f, i) => {
       this.tone(f, 0.9 - i * 0.1, { type: 'sawtooth', gain: 0.07, delay: i * 0.09, attack: 0.02 });

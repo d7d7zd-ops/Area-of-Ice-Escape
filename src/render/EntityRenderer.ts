@@ -1,4 +1,4 @@
-import type { ThemePalette } from '../config/constants';
+import { HAZARD_EDGE, type ThemePalette } from '../config/constants';
 import { AVALANCHE_GRACE, type EntityWorld } from '../level/EntityWorld';
 
 /**
@@ -62,14 +62,19 @@ export class EntityRenderer {
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
       for (let k = -1; k <= 1; k++) ctx.fillRect(x - r * 0.55, y + k * r * 0.35 - 0.03, r * 1.1, 0.06);
       if (sp.phase === 'telegraph') {
+        ctx.strokeStyle = HAZARD_EDGE;
+        ctx.lineWidth = 0.16;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.strokeStyle = pal.hazard;
-        ctx.lineWidth = 0.06;
-        ctx.globalAlpha = 0.45 + 0.55 * sp.progress;
+        ctx.lineWidth = 0.08;
+        ctx.globalAlpha = 0.6 + 0.4 * sp.progress;
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = pal.hazard;
-        ctx.globalAlpha = 0.15 + 0.3 * sp.progress;
+        ctx.globalAlpha = 0.35 + 0.45 * sp.progress;
         ctx.beginPath();
         ctx.arc(x, y, r * sp.progress, 0, Math.PI * 2);
         ctx.fill();
@@ -97,9 +102,14 @@ export class EntityRenderer {
       const r = sp.cfg.radius;
       const pop = Math.min(1, sp.progress * 8);
       const n = 7;
-      ctx.fillStyle = '#E8F7FF';
-      ctx.strokeStyle = pal.hazard;
-      ctx.lineWidth = 0.04;
+      // Lit base plate: dark edge, danger fill, white rim.
+      disc(ctx, x, y, r + 0.07, HAZARD_EDGE);
+      disc(ctx, x, y, r, '#FFFFFF');
+      disc(ctx, x, y, r - 0.06, pal.hazard);
+      ctx.fillStyle = '#F4FBFF';
+      ctx.strokeStyle = HAZARD_EDGE;
+      ctx.lineWidth = 0.055;
+      ctx.lineJoin = 'round';
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2;
         const bx = x + Math.cos(a) * r * 0.55;
@@ -137,8 +147,11 @@ export class EntityRenderer {
       ctx.save();
       ctx.translate(x, y - 0.1);
       ctx.rotate(time * 14);
-      // Teeth
+      // Teeth, with a dark outline drawn behind them
       ctx.fillStyle = pal.hazard;
+      ctx.strokeStyle = HAZARD_EDGE;
+      ctx.lineWidth = 0.13;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
       const teeth = 12;
       for (let i = 0; i < teeth * 2; i++) {
@@ -147,7 +160,9 @@ export class EntityRenderer {
         ctx.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2);
       }
       ctx.closePath();
+      ctx.stroke();
       ctx.fill();
+      disc(ctx, 0, 0, r * 0.74, '#FFFFFF');
       // Steel disc
       const g = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 0, 0, 0, r * 0.75);
       g.addColorStop(0, '#FFFFFF');
@@ -175,15 +190,17 @@ export class EntityRenderer {
     for (const l of w.lasers) {
       const { x, y } = l.cfg.pivot;
       ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
       const flick = 0.85 + 0.15 * Math.sin(time * 40);
       for (const e of l.ends) {
         ctx.strokeStyle = rgbaOf(pal.hazard, 0.18 * flick);
-        ctx.lineWidth = 0.55;
+        ctx.lineWidth = 0.6;
         line(ctx, x, y, e.x, e.y);
-        ctx.strokeStyle = rgbaOf(pal.hazard, 0.75);
-        ctx.lineWidth = 0.18;
+        ctx.strokeStyle = HAZARD_EDGE;
+        ctx.lineWidth = 0.3;
+        line(ctx, x, y, e.x, e.y);
+        ctx.strokeStyle = pal.hazard;
+        ctx.lineWidth = 0.2;
         line(ctx, x, y, e.x, e.y);
         ctx.strokeStyle = 'rgba(255,255,255,0.95)';
         ctx.lineWidth = 0.06;
@@ -354,7 +371,7 @@ export class EntityRenderer {
   }
 
   /** Chasing avalanche walls (drawn on top of everything in the world). */
-  drawAvalanches(w: EntityWorld, time: number): void {
+  drawAvalanches(w: EntityWorld, pal: ThemePalette, time: number): void {
     const ctx = this.ctx;
     for (const a of w.avalanches) {
       if (a.state === 'idle' || a.state === 'done') continue;
@@ -379,6 +396,18 @@ export class EntityRenderer {
       ctx.lineTo(-depth, hw);
       ctx.closePath();
       ctx.fill();
+      // Lethal front edge
+      ctx.lineJoin = 'round';
+      for (const [col, lw] of [[HAZARD_EDGE, 0.2], [pal.hazard, 0.1]] as const) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const yy = -hw + (i / steps) * a.cfg.width;
+          ctx.lineTo(0.25 * Math.sin(yy * 5 + time * 9) + 0.15 * Math.sin(yy * 11 - time * 13), yy);
+        }
+        ctx.stroke();
+      }
       ctx.restore();
       if (a.state === 'armed') {
         const warn = 1 - a.armT / AVALANCHE_GRACE;
@@ -397,6 +426,13 @@ const rr = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
   ctx.closePath();
+};
+
+const disc = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, col: string): void => {
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
 };
 
 const line = (ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number): void => {

@@ -11,6 +11,8 @@ import { generateDaily, utcDateKey } from '../src/level/DailyGenerator';
 import { Assist, SHIELD_DEATHS, SKIP_DEATHS } from '../src/level/Assist';
 import { solveLevel } from '../src/level/Bot';
 import { WORLDS, getLevel, levelLabel, parOf } from '../src/level/campaign/worlds';
+import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson, type Tip } from '../src/level/levels/practice';
+import { Camera } from '../src/engine/Camera';
 import { nitroFlow } from '../src/level/NitroFlow';
 import { medalsFor } from '../src/level/Progress';
 import { GridBuilder } from '../src/level/levels/builder';
@@ -375,6 +377,40 @@ const sim = (level: LevelData): Sim => {
     if (lv.world.gates.some((g) => !g.open)) stuck.push(levelLabel(l.id));
   }
   check('assist: skipping never leaves a gate locked', !stuck.length, stuck.join(' '));
+}
+
+// ---- Practice rooms: solvable, contain what they teach, and come before the real thing ----
+{
+  const bad: string[] = [];
+  for (const m of Object.keys(LESSONS) as Lesson[]) {
+    const r = practiceRoom(m, 'glacier');
+    const s = solveLevel(r.data, r.route);
+    const errs = validateLevel(r.data).filter((i) => i.severity === 'error' && !i.message.includes('3 stars'));
+    if (!s.ok || s.best.time > 20) bad.push(`${m}: ${s.best.result} ${s.best.deathCause ?? ''} ${s.best.time.toFixed(1)}s at ${s.best.deathAt?.x.toFixed(1)}`);
+    if (!mechanicsIn(r.data).lessons.includes(m)) bad.push(`${m}: not in its own room`);
+    if (errs.length) bad.push(`${m}: ${errs[0]!.message}`);
+  }
+  check('practice: every room is solvable and shows its mechanic', !bad.length, bad.join(' | '));
+  const first = new Map<string, number>();
+  for (const l of WORLDS.flatMap((w) => w.levels)) {
+    const ms = mechanicsIn(getLevel(l.id).data);
+    for (const m of [...ms.lessons, ...ms.tips]) if (!first.has(m)) first.set(m, l.id);
+  }
+  const off = [...first].filter(([m, id]) => (LESSONS[m as Lesson] ?? TIPS[m as Tip]).intro !== id);
+  check('practice: lessons come with the level that introduces the mechanic', first.size === 12 && !off.length, off.join(' '));
+}
+
+// ---- Camera: road visible ahead, in seconds, once settled ----
+{
+  const ahead = (w: number, h: number, v: number): number => {
+    const c = new Camera();
+    c.resize(w, h);
+    let x = 0;
+    for (let i = 0; i < 240; i++) c.follow({ x: (x += v / 60), y: 0 }, { x: v, y: 0 }, 1 / 60);
+    return (c.left + w / c.scale - x) / v;
+  };
+  const r = ([[1280, 720], [390, 844], [844, 390]] as const).map(([w, h]) => `${w}×${h}: ice ${ahead(w, h, ICE_SPEED).toFixed(2)}s nitro ${ahead(w, h, NITRO_SPEED).toFixed(2)}s`);
+  check('camera: a portrait phone sees at least 1.2 s ahead on nitro', ahead(390, 844, NITRO_SPEED) >= 1.2, r.join(', '));
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');

@@ -334,6 +334,10 @@ export class Progress {
     return true;
   }
 
+  hasSeen(hint: string): boolean {
+    return this.d.hints.includes(hint);
+  }
+
   /** Returns true the first time a hint id is seen. */
   firstTime(hint: string): boolean {
     if (this.d.hints.includes(hint)) return false;

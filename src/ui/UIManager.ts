@@ -5,6 +5,7 @@ import { SHIELD_DEATHS, SKIP_DEATHS } from '../level/Assist';
 import { solveLevel } from '../level/Bot';
 import { STORY, WORLDS, getLevel, levelLabel, nextLevelId, parOf, worldOf, type WorldDef } from '../level/campaign/worlds';
 import type { DailyChallenge } from '../level/DailyGenerator';
+import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson } from '../level/levels/practice';
 import { MEDAL_ORDER, bestMedal, ruleLabel, type Medal, type Mode, type Progress, type RunOutcome } from '../level/Progress';
 import type { LevelData } from '../level/types';
 import { drawSkin } from '../render/SkinRenderer';
@@ -12,10 +13,11 @@ import { Trail, drawTrail } from '../render/TrailRenderer';
 import { sdk } from '../sdk/CrazyGamesSDK';
 import './styles.css';
 
-type ScreenId = 'title' | 'levels' | 'world' | 'story' | 'skins' | 'daily' | 'pause' | 'results' | 'none';
+type ScreenId = 'title' | 'levels' | 'world' | 'story' | 'skins' | 'daily' | 'pause' | 'results' | 'lesson' | 'none';
 type Session =
   | { kind: 'campaign'; id: number; mode: Mode }
   | { kind: 'daily'; ch: DailyChallenge }
+  | { kind: 'practice'; lesson: Lesson; id: number }
   | { kind: 'onelife'; world: number; n: number; time: number };
 type WorldTab = 'normal' | 'hard' | 'onelife';
 
@@ -84,6 +86,8 @@ export class UIManager {
   private worldTab: WorldTab = 'normal';
   private shopTab: 'skins' | 'trails' = 'skins';
   private demoIdx = 0;
+  /** Lesson card on screen: its room loops as the demo. */
+  private lesson: Lesson | null = null;
   private demoWaits = new Map<number, number[]>();
   private last = { deaths: -1, time: '', stars: '' };
   private dailyCache: DailyChallenge | null = null;
@@ -149,6 +153,7 @@ export class UIManager {
     this.session = null;
     this.setHud(false);
     this.startDemo();
+    sound.playMusic('glacier');
     const el = h('div', 'screen', '');
     el.id = 'title';
     const p = this.d.progress;
@@ -184,6 +189,10 @@ export class UIManager {
 
   private nextDemo(): void {
     if (!this.d.game.demo) return;
+    if (this.lesson) {
+      this.d.game.restartLevel();
+      return;
+    }
     this.demoIdx++;
     this.playDemo(DEMO_LEVELS[this.demoIdx % DEMO_LEVELS.length]!);
   }
@@ -211,6 +220,11 @@ export class UIManager {
       this.showStory(`world-${w.id}`, [w.intro], () => this.playCampaign(id, mode), w);
       return;
     }
+    const lesson = mode === 'normal' ? this.pendingLessons(id)[0] : undefined;
+    if (lesson) {
+      this.showLesson(lesson, id);
+      return;
+    }
     const L = getLevel(id);
     this.session = { kind: 'campaign', id, mode };
     this.begin(L.data, mode === 'hard' ? { timeScale: L.hardScale, ghostKey: `L${id}h`, assist: true } : { ghostKey: `L${id}`, assist: true });
@@ -219,10 +233,70 @@ export class UIManager {
     if (id === 101 && p.firstTime('controls')) {
       this.toast(touch ? '<b>Drag</b> anywhere to steer — ice never stops!' : 'Steer with the <b>mouse</b> (or <b>A / D</b>) — ice never stops!', 5000);
     }
-    if (L.data.unlockHop && p.firstTime('hop')) {
-      this.banner('HOP UNLOCKED!');
-      this.toast(touch ? 'Tap <b>HOP</b> (or a 2nd finger) to blink over gaps' : '<b>Click</b> or <b>Space</b> to blink over gaps', 5500);
+    if (id !== 101 && touch && window.innerHeight > window.innerWidth && p.firstTime('rotate')) {
+      this.toast('Tip: turn your phone <b>sideways</b> to see further ahead', 4500);
     }
+    if (mode === 'normal') {
+      for (const t of mechanicsIn(L.data).tips) {
+        if (!p.record(TIPS[t].intro).cleared && p.firstTime(`tip-${t}`)) this.toast(TIPS[t].text, 5000);
+      }
+    }
+  }
+
+  // ================================================================ lessons
+  /** Mechanics of a level the player has not met yet. */
+  private pendingLessons(id: number): Lesson[] {
+    const p = this.d.progress;
+    if (p.record(id).cleared) return [];
+    return mechanicsIn(getLevel(id).data).lessons.filter((m) => !p.hasSeen(`lesson-${m}`) && !p.record(LESSONS[m].intro).cleared);
+  }
+
+  /** Mark everything in a level as known (deep links and automated runs). */
+  skipLessons(id: number): void {
+    for (const m of this.pendingLessons(id)) this.d.progress.firstTime(`lesson-${m}`);
+  }
+
+  /** New mechanic: the kitten shows it in a loop, then the player may try it. */
+  private showLesson(m: Lesson, id: number): void {
+    sdk.gameplayStop();
+    const g = this.d.game;
+    const def = LESSONS[m];
+    const theme = getLevel(id).data.theme;
+    const room = practiceRoom(m, theme);
+    this.session = null;
+    this.setHud(false);
+    g.skin = this.d.progress.skin;
+    g.trailStyle = this.d.progress.trail;
+    g.startDemo(room.data, room.route, solveLevel(room.data, room.route).waits);
+    sound.playMusic(theme);
+    const touch = g.input.mode === 'touch';
+    const el = h('div', 'screen lesson');
+    el.innerHTML = `
+      <div class="panel">
+        <div class="sub" style="margin:0">New</div>
+        <div class="h1 glow">${def.title}</div>
+        <p class="lesson-text">${(touch && def.touch) || def.text}</p>
+        <div class="row">
+          <button class="btn primary" data-act="try" data-primary>Try it</button>
+          <button class="btn" data-act="skip">Skip</button>
+        </div>
+      </div>`;
+    this.bind(el, { try: () => this.startPractice(m, id), skip: () => this.finishLesson(m, id) });
+    this.show('lesson', el);
+    this.lesson = m;
+  }
+
+  private startPractice(m: Lesson, id: number): void {
+    this.session = { kind: 'practice', lesson: m, id };
+    this.begin(practiceRoom(m, getLevel(id).data.theme).data, { ghostKey: '__demo' });
+    const touch = this.d.game.input.mode === 'touch';
+    this.toast((touch && LESSONS[m].touch) || LESSONS[m].text, 6000);
+  }
+
+  /** Lesson learned or skipped: next new mechanic, or the level itself. */
+  private finishLesson(m: Lesson, id: number): void {
+    this.d.progress.firstTime(`lesson-${m}`);
+    this.playCampaign(id);
   }
 
   playDaily(): void {
@@ -253,6 +327,8 @@ export class UIManager {
     g.skin = this.d.progress.skin;
     g.trailStyle = this.d.progress.trail;
     g.loadLevel(level, opts);
+    sound.playMusic(level.theme);
+    this.root.querySelectorAll('.toast').forEach((x) => x.remove()); // tips of the previous screen
     g.input.enabled = true;
     g.resume();
     this.closeScreen();
@@ -266,6 +342,7 @@ export class UIManager {
     if (!s) return;
     if (s.kind === 'campaign') this.playCampaign(s.id, s.mode);
     else if (s.kind === 'daily') this.playDaily();
+    else if (s.kind === 'practice') this.startPractice(s.lesson, s.id);
     else if (this.screen === 'results' || s.n === 1) this.startOneLife(s.world);
     else this.confirmRestartRun(s.world, s.n - 1);
   }
@@ -292,6 +369,12 @@ export class UIManager {
 
   private skipSection(): void {
     const g = this.d.game;
+    const s = this.session;
+    if (s?.kind === 'practice') {
+      this.skipBtn.blur();
+      this.finishLesson(s.lesson, s.id);
+      return;
+    }
     if (!g.assist.canSkip(g.levels)) return;
     this.skipBtn.blur();
     if (g.paused) this.resume();
@@ -307,6 +390,9 @@ export class UIManager {
         break;
       case 'pause':
         this.resume();
+        break;
+      case 'lesson':
+        this.showLevels();
         break;
       case 'world':
         this.showLevels();
@@ -375,6 +461,7 @@ export class UIManager {
       <div class="panel">
         <div class="h1 glow">Paused</div>
         <div class="toggle"><span>Sound</span><button class="btn small" data-act="sound">${sound.muted ? 'Off' : 'On'}</button></div>
+        <div class="toggle"><span>Music</span><button class="btn small" data-act="music">${sound.musicEnabled ? 'On' : 'Off'}</button></div>
         <div class="controls">
           <div class="box"><h4>PC</h4>
             Steer: <b>Mouse</b> or <span class="kbd">A</span> <span class="kbd">D</span><br/>
@@ -388,7 +475,7 @@ export class UIManager {
         <div class="col">
           <button class="btn primary" data-act="resume" data-primary>Resume</button>
           <div class="row">
-            ${g.assist.canSkip(g.levels) ? '<button class="btn" data-act="skip">Skip Section</button>' : ''}
+            ${this.session?.kind === 'practice' ? '<button class="btn" data-act="skip">Skip Practice</button>' : g.assist.canSkip(g.levels) ? '<button class="btn" data-act="skip">Skip Section</button>' : ''}
             <button class="btn" data-act="restart">${this.session?.kind === 'onelife' ? 'Restart Run' : 'Restart Level'}</button>
             <button class="btn" data-act="levels">${this.session?.kind === 'onelife' ? 'Quit Run' : 'Levels'}</button>
           </div>
@@ -402,11 +489,15 @@ export class UIManager {
         const s = this.session;
         if (s?.kind === 'daily') this.showDaily();
         else if (s?.kind === 'onelife') this.showWorld(s.world, 'onelife');
-        else this.showWorld(s?.kind === 'campaign' ? Math.floor(s.id / 100) : this.world, s?.kind === 'campaign' ? s.mode : 'normal');
+        else this.showWorld(s?.kind === 'campaign' || s?.kind === 'practice' ? Math.floor(s.id / 100) : this.world, s?.kind === 'campaign' ? s.mode : 'normal');
       },
       sound: (b) => {
         this.toggleMute();
         b.textContent = sound.muted ? 'Off' : 'On';
+      },
+      music: (b) => {
+        sound.toggleMusic();
+        b.textContent = sound.musicEnabled ? 'On' : 'Off';
       },
     });
     this.show('pause', el);
@@ -430,6 +521,10 @@ export class UIManager {
     if (s.kind === 'daily') {
       const pb = this.d.progress.recordDaily(s.ch.date, r.time);
       this.showDailyResults(s.ch, r, pb);
+      return;
+    }
+    if (s.kind === 'practice') {
+      this.finishLesson(s.lesson, s.id);
       return;
     }
     if (s.kind === 'onelife') {
@@ -890,7 +985,9 @@ export class UIManager {
     const s = this.d.game.hud;
     const ses = this.session;
     const lvl =
-      s.id === 999
+      ses?.kind === 'practice'
+        ? 'PRACTICE'
+        : s.id === 999
         ? 'DAILY'
         : ses?.kind === 'onelife'
           ? `♥ ONE LIFE ${levelLabel(s.id)}`
@@ -913,11 +1010,14 @@ export class UIManager {
       this.hudTime.textContent = t;
     }
     // Gold target next to the clock; hidden where it cannot be earned.
-    const par = ses?.kind === 'onelife' || s.skipped ? '' : `${ses?.kind === 'daily' ? 'PAR' : 'GOLD'} ${fmt(s.par)}`;
+    const par = ses?.kind === 'onelife' || ses?.kind === 'practice' || s.skipped ? '' : `${ses?.kind === 'daily' ? 'PAR' : 'GOLD'} ${fmt(s.par)}`;
     if (this.hudPar.textContent !== par) this.hudPar.textContent = par;
     this.hudPar.classList.toggle('missed', s.time > s.par);
-    this.skipBtn.classList.toggle('hidden', !s.canSkip);
-    const skip = this.d.game.input.mode === 'touch' ? 'Skip section' : 'Skip section (N)';
+    const practice = ses?.kind === 'practice';
+    this.hudDeaths.classList.toggle('hidden', practice);
+    this.hudStars.classList.toggle('hidden', practice);
+    this.skipBtn.classList.toggle('hidden', !s.canSkip && !practice);
+    const skip = `Skip ${practice ? 'practice' : 'section'}${this.d.game.input.mode === 'touch' ? '' : ' (N)'}`;
     if (this.skipBtn.textContent !== skip) this.skipBtn.textContent = skip;
     const st = `★ ${s.stars}/${s.starsTotal}`;
     if (st !== this.last.stars) {
@@ -967,6 +1067,7 @@ export class UIManager {
   private closeScreen(): void {
     this.screenEl?.remove();
     this.screenEl = null;
+    this.lesson = null;
     this.screen = 'none';
   }
 
@@ -975,6 +1076,8 @@ export class UIManager {
   }
 
   toast(html: string, ms = 2600): void {
+    // One at a time: they share the same spot.
+    this.root.querySelectorAll('.toast').forEach((x) => x.remove());
     const t = h('div', 'toast', html);
     this.root.append(t);
     window.setTimeout(() => {

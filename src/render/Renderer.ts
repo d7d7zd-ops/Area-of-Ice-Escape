@@ -133,7 +133,7 @@ export class Renderer {
     this.drawGhost(view);
     this.drawPlayer(view);
     this.drawFx(view);
-    this.ents.drawAvalanches(view.world, view.time);
+    this.ents.drawAvalanches(view.world, pal, view.time);
 
     // Screen-space UI.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
