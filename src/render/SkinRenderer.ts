@@ -193,6 +193,9 @@ export const drawSkin = (
   }
 };
 
+/** How large each skin is drawn relative to the player's radius (the kitten gets extra room). */
+export const skinScale = (id: SkinId): number => (id === 'black-cat' ? 1.85 : 1.55);
+
 /** Extra pose info for skins that animate with movement (the cat). */
 export interface SkinPose {
   /** 0 = standing kitten, 1 = curled into a ball. */
@@ -217,7 +220,7 @@ const drawCat = (ctx: CanvasRenderingContext2D, size: number, t: number, heading
   } else {
     const sc = 0.65 + (c - 0.5) * 0.7;
     ctx.scale(sc, sc);
-    drawCatBall(ctx, k, pose.roll);
+    drawCatBall(ctx, k, pose.roll, heading);
   }
   ctx.restore();
 };
@@ -308,61 +311,78 @@ const drawKitten = (ctx: CanvasRenderingContext2D, k: number, t: number, heading
   ctx.fill();
 };
 
-/** Curled-up ball: a fur sphere with two ears and the tail wrapped round, spinning as it rolls. */
-const drawCatBall = (ctx: CanvasRenderingContext2D, k: number, roll: number): void => {
-  const r = 0.42 * k;
-  // Outline + body
-  ctx.fillStyle = RIM;
-  ctx.beginPath();
-  ctx.arc(0, 0.06 * k, r + 0.045 * k, 0, Math.PI * 2);
-  ctx.fill();
+/**
+ * Curled-up ball. The fur markings and tail spin to show the roll, while the ears and face stay
+ * up, so it still reads as a kitten rather than a black dot.
+ */
+const drawCatBall = (ctx: CanvasRenderingContext2D, k: number, roll: number, heading: number): void => {
+  const r = 0.45 * k;
+  const cy = 0.06 * k;
   ctx.save();
-  ctx.translate(0, 0.06 * k);
-  ctx.rotate(roll);
-  // Ears poking out of the ball (rotate with it)
+  ctx.translate(0, cy);
+  // Silhouette: ball + two upright ears, rim-lit.
+  const shape = (pad: number): void => {
+    ctx.beginPath();
+    ctx.arc(0, 0, r + pad, 0, Math.PI * 2);
+    for (const sg of [-1, 1]) {
+      ctx.moveTo(sg * r * 0.2, -r * 0.86);
+      ctx.quadraticCurveTo(sg * (r * 0.72 + pad), -(r * 1.66 + pad), sg * (r * 0.95 + pad * 0.6), -r * 0.42);
+      ctx.closePath();
+    }
+  };
+  ctx.fillStyle = RIM;
+  shape(0.05 * k);
+  ctx.fill();
+  ctx.fillStyle = FUR;
+  shape(0);
+  ctx.fill();
+  ctx.fillStyle = PINK;
   for (const sg of [-1, 1]) {
-    const a = -Math.PI / 2 + sg * 0.42;
-    const bx = Math.cos(a) * r * 0.82;
-    const by = Math.sin(a) * r * 0.82;
-    const tx = Math.cos(a) * r * 1.32;
-    const ty = Math.sin(a) * r * 1.32;
-    const nx = -Math.sin(a) * r * 0.3;
-    const ny = Math.cos(a) * r * 0.3;
-    ctx.fillStyle = RIM;
     ctx.beginPath();
-    ctx.moveTo(bx - nx * 1.2, by - ny * 1.2);
-    ctx.lineTo(tx * 1.04, ty * 1.04);
-    ctx.lineTo(bx + nx * 1.2, by + ny * 1.2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = FUR;
-    ctx.beginPath();
-    ctx.moveTo(bx - nx, by - ny);
-    ctx.lineTo(tx, ty);
-    ctx.lineTo(bx + nx, by + ny);
+    ctx.moveTo(sg * r * 0.42, -r * 0.93);
+    ctx.quadraticCurveTo(sg * r * 0.72, -r * 1.36, sg * r * 0.82, -r * 0.72);
     ctx.closePath();
     ctx.fill();
   }
-  ctx.fillStyle = FUR;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fill();
-  // Tail wrapped around the ball
-  ctx.strokeStyle = '#2E2D3C';
-  ctx.lineWidth = 0.09 * k;
+  // Spinning tail wrapped round the ball, with a pale tip and a pink toe bean.
+  ctx.save();
+  ctx.rotate(roll);
   ctx.lineCap = 'round';
+  ctx.strokeStyle = '#3A3850';
+  ctx.lineWidth = 0.1 * k;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.68, Math.PI * 0.15, Math.PI * 1.05);
+  ctx.arc(0, 0, r * 0.8, Math.PI * 0.1, Math.PI * 0.85);
   ctx.stroke();
-  // A tucked pink paw pad as a spin marker
+  ctx.strokeStyle = '#8C89AD';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.8, Math.PI * 0.76, Math.PI * 0.85);
+  ctx.stroke();
   ctx.fillStyle = PINK;
   ctx.beginPath();
-  ctx.arc(r * 0.35, -r * 0.2, 0.05 * k, 0, Math.PI * 2);
+  ctx.arc(0, -r * 0.74, 0.04 * k, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-  // Fixed glossy highlight (does not spin) sells the sphere
-  ctx.fillStyle = 'rgba(200,225,255,0.22)';
+  // Face: squeezed-happy eyes that look where it is rolling.
+  const gx = Math.cos(heading) * r * 0.16;
+  const gy = Math.sin(heading) * r * 0.1;
+  for (const sg of [-1, 1]) {
+    ctx.fillStyle = '#FFE36E';
+    ctx.beginPath();
+    ctx.ellipse(sg * r * 0.36 + gx, gy - r * 0.04, r * 0.2, r * 0.23, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(sg * r * 0.36 + gx - r * 0.06, gy - r * 0.12, r * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = PINK;
   ctx.beginPath();
-  ctx.ellipse(-r * 0.35, 0.06 * k - r * 0.4, r * 0.32, r * 0.16, -0.5, 0, Math.PI * 2);
+  ctx.ellipse(gx, gy + r * 0.24, r * 0.07, r * 0.05, 0, 0, Math.PI * 2);
   ctx.fill();
+  // Fixed glossy highlight (does not spin) sells the sphere.
+  ctx.fillStyle = 'rgba(200,225,255,0.2)';
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.45, -r * 0.5, r * 0.28, r * 0.14, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 };

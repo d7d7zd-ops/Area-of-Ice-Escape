@@ -96,7 +96,7 @@ export class Background {
           : theme === 'fairy'
             ? 'rgba(90,255,180,0.14)'
             : theme === 'rainbow'
-              ? 'rgba(255,150,210,0.28)'
+              ? 'rgba(255,165,205,0.45)'
               : 'rgba(80,200,255,0.12)';
     const rg = ctx.createRadialGradient(c.width * 0.5, theme === 'magma' ? c.height * 1.05 : c.height * 0.25, 0, c.width * 0.5, c.height * 0.5, Math.max(c.width, c.height) * 0.75);
     rg.addColorStop(0, glow);
@@ -196,7 +196,7 @@ export class Background {
     const R = Math.max(w, h) * 0.75;
     const cols = ['#FF6B8B', '#FFB36B', '#FFE66B', '#7DFF9B', '#6BD5FF', '#9B8BFF'];
     ctx.save();
-    ctx.globalAlpha = 0.16 + 0.03 * Math.sin(t * 0.8);
+    ctx.globalAlpha = 0.34 + 0.04 * Math.sin(t * 0.8);
     ctx.lineWidth = R * 0.035;
     cols.forEach((c, i) => {
       ctx.strokeStyle = c;
@@ -363,7 +363,7 @@ const bakeRange = (theme: Theme, w: number, h: number, depth: 0 | 1): HTMLCanvas
       const cy = H - sz * (0.3 + rng() * 0.5);
       for (const sh of [-W, 0, W]) {
         const x = cx + sh;
-        ctx.fillStyle = depth ? '#5A4795' : '#7A64B5';
+        ctx.fillStyle = depth ? '#8266BE' : '#B08AD4';
         ctx.beginPath();
         const puff = (px: number, py: number, r: number): void => {
           ctx.moveTo(px + r, py);

@@ -1,6 +1,7 @@
 import { CRACK_DELAY, CRACK_RESTORE } from '../config/constants';
 import { gridTileAt, type Terrain } from '../physics/Collision';
 import { EntityWorld } from './EntityWorld';
+import { insideOutline, levelOutline } from './Outline';
 import { TileType, type CheckpointDef, type LevelData, type Vec2 } from './types';
 
 /** Radius (tiles) around a checkpoint centre that activates it. */
@@ -58,11 +59,25 @@ export class LevelManager implements Terrain {
   surfaceAt(x: number, y: number): TileType {
     if (this.world.rafts.length && this.world.raftAt(x, y)) return TileType.Ice;
     const t = gridTileAt(this.level.grid, x, y);
-    if (t === TileType.CrackedIce) {
-      const c = this.cracks.get(Math.floor(y) * this.level.width + Math.floor(x));
-      if (c && c.phase === 'collapsed') return TileType.Void;
+    if (t === TileType.Void) return this.shoreAt(x, y);
+    return this.collapsed(Math.floor(x), Math.floor(y)) ? TileType.Void : t;
+  }
+
+  private collapsed(tx: number, ty: number): boolean {
+    if (this.level.grid[ty]?.[tx] !== TileType.CrackedIce) return false;
+    return this.cracks.get(ty * this.level.width + tx)?.phase === 'collapsed';
+  }
+
+  /** A void tile may still hold a sliver of smoothed coastline, which carries its neighbour's surface. */
+  private shoreAt(x: number, y: number): TileType {
+    if (!insideOutline(levelOutline(this.level), x, y)) return TileType.Void;
+    const tx = Math.floor(x);
+    const ty = Math.floor(y);
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      const n = this.level.grid[ty + dy]?.[tx + dx] ?? TileType.Void;
+      if (n !== TileType.Void && !this.collapsed(tx + dx, ty + dy)) return n;
     }
-    return t;
+    return TileType.Void;
   }
 
   /** Advance timers, cracked tiles and entities. */

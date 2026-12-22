@@ -2,7 +2,7 @@ import { THEMES, TILE_COLORS, VISUAL_R, HITBOX_R, getDpr, type ThemePalette } fr
 import type { SkinId, TrailId } from '../config/cosmetics';
 import { Background } from './Background';
 import { shade } from './color';
-import { drawSkin } from './SkinRenderer';
+import { drawSkin, skinScale } from './SkinRenderer';
 import { SLAB_DEPTH, TileBaker } from './TileBaker';
 import { drawTrail, type Trail } from './TrailRenderer';
 import type { Camera } from '../engine/Camera';
@@ -198,6 +198,8 @@ export class Renderer {
           ctx.arc(x + 0.5, y + 0.5, 0.14, a + Math.PI, a + Math.PI * 2);
           ctx.stroke();
         } else if (tt === TileType.CrackedIce) {
+          ctx.save();
+          ctx.clip(this.baker.coastWithWalls);
           const c = cracks.get(y * W + x);
           if (c?.phase === 'collapsed') {
             const k = c.t / CRACK_RESTORE;
@@ -205,6 +207,7 @@ export class Renderer {
               ctx.fillStyle = `rgba(184,216,232,${(k - 0.7) * 1.4})`;
               ctx.fillRect(x + 0.08, y + 0.08, 0.84, 0.84);
             }
+            ctx.restore();
             continue;
           }
           const sev = c ? c.t / CRACK_DELAY : 0;
@@ -227,6 +230,7 @@ export class Renderer {
           roundRect(ctx, px0 + 0.03, py0 + 0.05, 0.9, 0.88, 0.12);
           ctx.fill();
           drawCrackPattern(ctx, x + jx, y + jy, sev);
+          ctx.restore();
         }
       }
     }
@@ -383,7 +387,7 @@ export class Renderer {
     ctx.globalAlpha = 0.38;
     ctx.translate(g.x, g.y - 0.12);
     ctx.rotate(g.heading);
-    drawSkin(ctx, view.player.skin, VISUAL_R * 1.55, view.time, g.heading, { curl: 1, roll: view.time * 12 });
+    drawSkin(ctx, view.player.skin, VISUAL_R * skinScale(view.player.skin), view.time, g.heading, { curl: 1, roll: view.time * 12 });
     ctx.restore();
   }
 
@@ -401,17 +405,17 @@ export class Renderer {
       ctx.lineWidth = 0.07;
       ctx.strokeStyle = 'rgba(255,255,255,0.16)';
       ctx.beginPath();
-      ctx.arc(x, y + 0.05, 0.6, 0, Math.PI * 2);
+      ctx.arc(x, y + 0.05, 0.66, 0, Math.PI * 2);
       ctx.stroke();
       ctx.strokeStyle = ready ? 'rgba(255,255,255,0.85)' : 'rgba(80,230,255,0.9)';
       ctx.beginPath();
-      ctx.arc(x, y + 0.05, 0.6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pl.hopReadiness);
+      ctx.arc(x, y + 0.05, 0.66, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pl.hopReadiness);
       ctx.stroke();
       if (pl.hopFlash > 0) {
         ctx.strokeStyle = `rgba(255,255,255,${pl.hopFlash})`;
         ctx.lineWidth = 0.12 * pl.hopFlash + 0.03;
         ctx.beginPath();
-        ctx.arc(x, y + 0.05, 0.6 + (1 - pl.hopFlash) * 0.35, 0, Math.PI * 2);
+        ctx.arc(x, y + 0.05, 0.66 + (1 - pl.hopFlash) * 0.35, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -427,10 +431,10 @@ export class Renderer {
     // Lean into the drift: body faces slightly past the velocity.
     const lean = pl.heading + pl.slip * 0.6;
     ctx.rotate(lean);
-    drawSkin(ctx, pl.skin, r * 1.55, view.time, lean, { curl: pl.curl, roll: pl.roll });
+    drawSkin(ctx, pl.skin, r * skinScale(pl.skin), view.time, lean, { curl: pl.curl, roll: pl.roll });
     ctx.restore();
 
-    if (pl.cursed) this.drawCurseIcon(x, y - 0.95, view.time);
+    if (pl.cursed) this.drawCurseIcon(x, y - 1.05, view.time);
 
     if (view.debug) {
       ctx.strokeStyle = '#FF2E63';

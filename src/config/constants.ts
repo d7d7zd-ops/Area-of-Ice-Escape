@@ -69,7 +69,7 @@ export const CAMERA_LOOKAHEAD = 2.8; // tiles ahead along velocity
 export const CAMERA_FOLLOW_RATE = 7.5; // 1/s exponential follow
 export const CAMERA_LOOK_RATE = 3.2; // 1/s look-ahead vector smoothing
 /** Target number of tiles² visible on screen; scale adapts to viewport area. */
-export const CAMERA_VISIBLE_AREA = 280;
+export const CAMERA_VISIBLE_AREA = 235;
 export const CAMERA_MIN_PX = 26;
 export const CAMERA_MAX_PX = 120;
 
@@ -94,7 +94,7 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
   /** Spirit Glade: jade crystal ice under a firefly night. */
   fairy: { abyss: '#08201F', iceTop: '#7CF2C9', iceSide: '#1D6B60', hazard: '#FF4FD8' },
   /** Rainbow Dream: pastel candy ice in a twilight sky. */
-  rainbow: { abyss: '#33265F', iceTop: '#BFE6FF', iceSide: '#6A58B8', hazard: '#FF3D7F' },
+  rainbow: { abyss: '#4E3C9C', iceTop: '#D2F0FF', iceSide: '#7C66D6', hazard: '#FF3D7F' },
 };
 
 export const TILE_COLORS = {

@@ -1,6 +1,8 @@
 import { TILE_COLORS, type ThemePalette } from '../config/constants';
+import { levelOutline } from '../level/Outline';
 import { TileType, type LevelData } from '../level/types';
 import { shade } from './color';
+import { drawDrips, drawIslets } from './EdgeDecor';
 
 /** Tiles per baked chunk side. */
 const CHUNK = 8;
@@ -37,16 +39,38 @@ export class TileBaker {
   private pal: ThemePalette | null = null;
   private px = 0;
   private frame = 0;
+  /** Smoothed coastline of the current level, in tile units. */
+  coast: Path2D = new Path2D();
+  /** The coastline plus its side walls (clip region for tiles drawn live). */
+  coastWithWalls: Path2D = new Path2D();
 
   /** Reset for a new level / theme / zoom. */
   prepare(level: LevelData, pal: ThemePalette, pxPerTile: number): void {
     const px = Math.max(8, Math.min(MAX_BAKE_PX, Math.round(pxPerTile)));
     if (level !== this.level || pal !== this.pal || px !== this.px) {
       this.chunks.clear();
+      if (level !== this.level) this.buildCoast(level);
       this.level = level;
       this.pal = pal;
       this.px = px;
     }
+  }
+
+  private buildCoast(level: LevelData): void {
+    const p = new Path2D();
+    for (const loop of levelOutline(level)) {
+      // Curve through the segment midpoints so no facet shows at any zoom.
+      const n = loop.length;
+      const mid = (i: number): [number, number] => [(loop[i]!.x + loop[(i + 1) % n]!.x) / 2, (loop[i]!.y + loop[(i + 1) % n]!.y) / 2];
+      p.moveTo(...mid(n - 1));
+      for (let i = 0; i < n; i++) p.quadraticCurveTo(loop[i]!.x, loop[i]!.y, ...mid(i));
+      p.closePath();
+    }
+    this.coast = p;
+    const w = new Path2D();
+    w.addPath(p);
+    w.addPath(p, new DOMMatrix().translate(0, SLAB_DEPTH));
+    this.coastWithWalls = w;
   }
 
   /** Draw all chunks overlapping the view. ctx must be in world (tile) space. */
@@ -121,9 +145,14 @@ export class TileBaker {
       const t = at(x, y);
       return t !== TileType.Void && !isDynamicTile(t);
     };
-    // Cracked ice counts as ground for rounding, so neighbours don't bevel toward it.
-    const ground = (x: number, y: number): boolean => at(x, y) !== TileType.Void;
-    const slab = roundedPath(bx0, by0, bx1, by1, isStatic, ground, 0.34);
+    const slab = this.coast;
+    /** Tiles of one material, spilling into neighbouring shore slivers (clip to `slab`). */
+    const material = (mat: TileType, r: number): Path2D => {
+      const member = (x: number, y: number): boolean =>
+        at(x, y) === mat ||
+        (at(x, y) === TileType.Void && (at(x - 1, y) === mat || at(x + 1, y) === mat || at(x, y - 1) === mat || at(x, y + 1) === mat));
+      return roundedPath(bx0, by0, bx1, by1, member, member, r);
+    };
 
     // 1) Soft drop shadow cast into the abyss (stacked offset fills, no blur filter needed).
     ctx.save();
@@ -154,11 +183,12 @@ export class TileBaker {
       [TileType.CurseIce, '#5B2391'],
       [TileType.Finish, '#7A1430'],
     ] as const) {
-      const path = roundedPath(bx0, by0, bx1, by1, (x, y) => at(x, y) === mat, ground, 0.34);
+      const path = material(mat, 0.34);
       for (let k = layers; k >= 1; k--) {
         const f = k / layers;
         ctx.save();
         ctx.translate(0, SLAB_DEPTH * f);
+        ctx.clip(slab);
         ctx.fillStyle = shade(col, -0.5 * f);
         ctx.fill(path);
         ctx.restore();
@@ -227,11 +257,19 @@ export class TileBaker {
     }
     ctx.restore();
 
+    // Frosting along the whole coast.
+    ctx.save();
+    ctx.clip(slab);
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 0.22;
+    ctx.stroke(slab);
+    ctx.restore();
+
     // Rainbow Dream: pastel prismatic bands across the ice (world-anchored, seamless).
     if (lv.theme === 'rainbow') {
       ctx.save();
       ctx.clip(slab);
-      const cols = ['rgba(255,140,190,0.16)', 'rgba(255,230,140,0.16)', 'rgba(150,255,190,0.14)', 'rgba(160,190,255,0.16)'];
+      const cols = ['rgba(255,120,185,0.3)', 'rgba(255,220,110,0.3)', 'rgba(120,255,175,0.26)', 'rgba(140,175,255,0.3)'];
       ctx.lineWidth = 1.1;
       for (let d = Math.floor((bx0 + by0) / 4.4) * 4.4 - 4.4; d < bx1 + by1; d += 4.4) {
         cols.forEach((c, i) => {
@@ -248,9 +286,10 @@ export class TileBaker {
 
     // 5) Material overlays with their own rounded shapes (snow drifts, nitro, curse, finish).
     const overlay = (mat: TileType, fill: () => void, rim: string): void => {
-      const path = roundedPath(bx0, by0, bx1, by1, (x, y) => at(x, y) === mat, (x, y) => at(x, y) === mat, 0.3);
+      const path = material(mat, 0.3);
       // Bevel: rim colour, then the fill shifted down-right leaves a lit upper-left edge.
       ctx.save();
+      ctx.clip(slab);
       ctx.clip(path);
       ctx.fillStyle = rim;
       ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
@@ -317,6 +356,11 @@ export class TileBaker {
       },
       'rgba(255,255,255,0.7)',
     );
+    // Cracked ice is drawn live: punch its cells out of the static slab.
+    for (let y = by0; y < by1; y++)
+      for (let x = bx0; x < bx1; x++) if (at(x, y) === TileType.CrackedIce) ctx.clearRect(x, y, 1, 1);
+    drawDrips(ctx, lv, bx0, by0, bx1, by1, SLAB_DEPTH);
+    drawIslets(ctx, lv, bx0, by0, bx1, by1);
     return canvas;
   }
 }
