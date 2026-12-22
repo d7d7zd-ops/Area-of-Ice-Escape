@@ -6,6 +6,7 @@ import { chapter3Defs } from '../levels/chapter3';
 import { world1Hand } from '../levels/world1';
 import { world2Hand } from '../levels/world2';
 import { world3Hand } from '../levels/world3';
+import { world4Hand } from '../levels/world4';
 import type { LevelDef } from '../levels/course';
 import type { LevelData } from '../types';
 import { BAKED } from './baked';
@@ -132,19 +133,19 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
     entries: [
       gen('Candy Clouds', 0.55, ['nitro', 'gaps']),
       gen('Sugar Rush', 0.6, ['saws', 'nitro', 'air']),
-      gen('Prism Path', 0.62, ['laser', 'apex']),
+      hand(world4Hand.prismPath()),
       gen('Bubble Ferry', 0.64, ['raft', 'curse']),
       gen('Lollipop Lane', 0.66, ['spikes', 'sweepers', 'gaps']),
       gen('Cotton Avalanche', 0.65, ['nitro', 'cracked', 'air'], { avalanche: true }),
-      gen('Mirror Maze', 0.7, ['curse', 'laser', 'saws']),
+      hand(world4Hand.mirrorMaze()),
       gen('Gumdrop Drops', 0.72, ['air', 'gaps', 'cracked', 'spikes']),
       gen('Stardust Ferry', 0.75, ['raft', 'laser', 'air']),
       gen('Dream Pulse', 0.78, ['spikes', 'apex', 'curse']),
-      gen('Sherbet Slide', 0.75, ['nitro', 'gaps', 'curse'], { avalanche: true }),
+      hand(world4Hand.sherbetSlide()),
       gen('Kaleidoscope', 0.82, ALL),
       gen('Lullaby Loop', 0.86, ['raft', 'curse', 'saws', 'laser']),
       hand(15, "Rainbow's Edge"),
-      gen('Home Sweet Home', 0.9, ALL, { rows: 5 }),
+      hand(world4Hand.homeSweetHome()),
     ],
   },
 ];

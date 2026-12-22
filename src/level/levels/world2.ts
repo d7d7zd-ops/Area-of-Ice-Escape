@@ -22,7 +22,7 @@ const V_NITRO = 7.4;
  * set so the beam points straight away from the lane when a rider who left the segment's pad at
  * t = 0 passes at cruising speed `v` after `dist` tiles — a green wave for whoever keeps moving.
  */
-const sweepBeam = (x: number, laneY: number, off: number, len: number, w: number, dist: number, v: number, arms = 1): EntityConfig => {
+export const sweepBeam = (x: number, laneY: number, off: number, len: number, w: number, dist: number, v: number, arms = 1): EntityConfig => {
   const py = laneY + off;
   const away = off < 0 ? N : S; // pointing away from the lane
   const a0 = away - w * (dist / v);

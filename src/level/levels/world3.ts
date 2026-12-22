@@ -25,7 +25,7 @@ const headingNear = (p: PlayerPhysics, a: number, tol = 0.35): boolean =>
  * (dx, dy) the axis. `idx` is the raft's index in build order. Returns the point just past the
  * landing, where the caller's next lane should begin.
  */
-const ferry = (c: Course, idx: number, dock: Vec2, dx: number, dy: number, travel: number, speed: number, phase = 0): Vec2 => {
+export const ferry = (c: Course, idx: number, dock: Vec2, dx: number, dy: number, travel: number, speed: number, phase = 0): Vec2 => {
   const at = (d: number): Vec2 => ({ x: dock.x + dx * d, y: dock.y + dy * d });
   const box = (d0: number, d1: number, t: TileType): void => {
     const a = at(d0);
@@ -56,7 +56,7 @@ const ferry = (c: Course, idx: number, dock: Vec2, dx: number, dy: number, trave
 };
 
 /** Spike pairs across a horizontal lane, pulsing in a wave that follows a skater at full speed. */
-const spikeWave = (c: Course, x0: number, y: number, dir: 1 | -1, n: number, padX: number, cyc = 2.2): void => {
+export const spikeWave = (c: Course, x0: number, y: number, dir: 1 | -1, n: number, padX: number, cyc = 2.2): void => {
   for (let k = 0; k < n; k++) {
     const x = x0 + dir * k * 1.8;
     const ph = -Math.abs(x - padX) / V_ICE / cyc;
