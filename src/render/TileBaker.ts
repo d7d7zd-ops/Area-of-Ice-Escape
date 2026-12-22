@@ -181,7 +181,7 @@ export class TileBaker {
       [TileType.Snow, TILE_COLORS.snowSide],
       [TileType.NitroIce, '#0E4C99'],
       [TileType.CurseIce, '#5B2391'],
-      [TileType.Finish, '#7A1430'],
+      [TileType.Finish, '#141F3B'],
     ] as const) {
       const path = material(mat, 0.34);
       for (let k = layers; k >= 1; k--) {
@@ -350,7 +350,7 @@ export class TileBaker {
             for (let q = 0; q < 4; q++) {
               const qx = q % 2;
               const qy = q >> 1;
-              ctx.fillStyle = (x * 2 + qx + y * 2 + qy) % 2 === 0 ? '#FFFFFF' : '#FF2E63';
+              ctx.fillStyle = (x * 2 + qx + y * 2 + qy) % 2 === 0 ? TILE_COLORS.finishA : TILE_COLORS.finishB;
               ctx.fillRect(x + qx * 0.5, y + qy * 0.5, 0.5 + onePx, 0.5 + onePx);
             }
       },
