@@ -367,12 +367,12 @@ export class EntityWorld {
       }
     }
     for (const sp of this.spikes) {
-      if (sp.phase === 'active' && near(pos, sp.cfg.pos, body + sp.cfg.radius)) {
+      if (sp.phase === 'active' && !this.perk.fireproof && near(pos, sp.cfg.pos, body + sp.cfg.radius)) {
         out.push({ kind: 'death', cause: 'spike' });
         return;
       }
     }
-    if (this.lavaSince !== null && this.clock - this.lavaSince >= this.perk.lavaGrace) {
+    if (this.lavaSince !== null && !this.perk.fireproof && this.clock - this.lavaSince >= this.perk.lavaGrace) {
       out.push({ kind: 'death', cause: 'lava' });
       return;
     }

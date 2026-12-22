@@ -2,7 +2,7 @@
 
 export type SkinId = 'black-cat' | 'frost-cube' | 'penguin' | 'cyber-skater' | 'lava-core' | 'golden-crown' | 'phantom-prism' | 'seal' | 'capybara' | 'frog' | 'sheep' | 'ghost-cat';
 export type TrailId = 'none' | 'rainbow' | 'phantom' | 'snow' | 'cloud' | 'water' | 'aurora' | 'flame' | 'firefly' | 'stardust';
-/** Worn over the head, purely for show. */
+/** Worn over the head: the hardest rewards, with the strongest perks. */
 export type HaloId = 'halo-none' | 'halo-frost' | 'halo-ember' | 'halo-gold';
 export type RunMode = 'normal' | 'hard' | 'onelife';
 

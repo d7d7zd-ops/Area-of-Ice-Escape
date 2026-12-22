@@ -19,7 +19,7 @@ const MEMORY = 40; // spots (4 s)
  * skater back on solid ground a moment earlier, standing still until they steer again.
  */
 export class Assist {
-  /** Only campaign runs offer help. */
+  /** Only campaign runs help after repeated deaths. Perks work everywhere. */
   enabled = false;
   shield = false;
   perk: Perk = NO_PERK;
@@ -31,10 +31,10 @@ export class Assist {
   private spots: { pos: Vec2; facing: number }[] = [];
   private acc = 0;
 
-  /** New run. */
-  reset(keepCushion = false): void {
-    this.cushion = this.perk.cushion && (!keepCushion || this.cushion);
-    this.shield = false;
+  /** New run, or the next level of the same One Life run: what was spent there stays spent. */
+  reset(sameRun = false): void {
+    this.cushion = this.perk.cushion && (!sameRun || this.cushion);
+    this.shield = this.perk.guard === 2 || (this.perk.guard === 1 && (!sameRun || this.shield));
     this.skipped = false;
     this.clearSpots();
   }
@@ -44,6 +44,13 @@ export class Assist {
     this.spots.length = 0;
     this.acc = 0;
     this.immunity = 0;
+  }
+
+  /** Reached a new checkpoint. Returns true when that brought a new shield. */
+  checkpoint(): boolean {
+    if (this.perk.guard < 2 || this.shield) return false;
+    this.shield = true;
+    return true;
   }
 
   onDeath(lv: LevelManager): void {

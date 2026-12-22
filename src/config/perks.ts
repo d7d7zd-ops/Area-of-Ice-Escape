@@ -1,7 +1,7 @@
-import type { SkinId, TrailId } from './cosmetics';
+import type { HaloId, SkinId, TrailId } from './cosmetics';
 
 /**
- * Small advantage of a character or a trail. Every field only ever makes things easier, so a level the solver
+ * Small advantage of a character, a trail or a halo. Every field only ever makes things easier, so a level the solver
  * proves without a perk stays beatable with one (scripts/perks.ts replays them all to be sure).
  */
 export interface Perk {
@@ -28,13 +28,17 @@ export interface Perk {
   body: number;
   /** Light around the skater on dark levels. */
   light: number;
+  /** Spikes and the lava tide do nothing. */
+  fireproof: boolean;
+  /** Frost Shield without dying first: 1 = at the start of a run, 2 = also at every checkpoint. */
+  guard: number;
   /** Absorbs one saw or spike hit per run. */
   cushion: boolean;
 }
 
 /** Factors of 1 and extras of 0: the plain rules, as proven by the solver. */
 export const NO_PERK: Perk = {
-  coyote: 1, turn: 1, hopRange: 1, hopCooldown: 1, airChain: 1, wind: 1, avalanche: 1, crack: 1, lavaGrace: 0, magnet: 0, shieldDeaths: 5, body: 1, light: 1, cushion: false,
+  coyote: 1, turn: 1, hopRange: 1, hopCooldown: 1, airChain: 1, wind: 1, avalanche: 1, crack: 1, lavaGrace: 0, magnet: 0, shieldDeaths: 5, body: 1, light: 1, fireproof: false, guard: 0, cushion: false,
 };
 
 export interface PerkDef extends Perk {
@@ -71,25 +75,36 @@ export const TRAIL_PERKS: Record<Exclude<TrailId, 'none'>, PerkDef> = {
   stardust: perk('Weightless', 'Floats 20% longer between crystal hops', { airChain: 1.2 }),
 };
 
-/** Perks of a character and a trail together. */
-export const perkOf = (skin: SkinId, trail: TrailId): Perk => {
-  const a: Perk = PERKS[skin];
-  if (trail === 'none') return a;
-  const b: Perk = TRAIL_PERKS[trail];
-  return {
-    coyote: a.coyote * b.coyote,
-    turn: a.turn * b.turn,
-    hopRange: a.hopRange * b.hopRange,
-    hopCooldown: a.hopCooldown * b.hopCooldown,
-    airChain: a.airChain * b.airChain,
-    wind: a.wind * b.wind,
-    avalanche: a.avalanche * b.avalanche,
-    crack: a.crack * b.crack,
-    lavaGrace: a.lavaGrace + b.lavaGrace,
-    magnet: a.magnet + b.magnet,
-    shieldDeaths: Math.min(a.shieldDeaths, b.shieldDeaths),
-    body: a.body * b.body,
-    light: a.light * b.light,
-    cushion: a.cushion || b.cushion,
-  };
+const join = (a: Perk, b: Perk): Perk => ({
+  coyote: a.coyote * b.coyote,
+  turn: a.turn * b.turn,
+  hopRange: a.hopRange * b.hopRange,
+  hopCooldown: a.hopCooldown * b.hopCooldown,
+  airChain: a.airChain * b.airChain,
+  wind: a.wind * b.wind,
+  avalanche: a.avalanche * b.avalanche,
+  crack: a.crack * b.crack,
+  lavaGrace: a.lavaGrace + b.lavaGrace,
+  magnet: a.magnet + b.magnet,
+  shieldDeaths: Math.min(a.shieldDeaths, b.shieldDeaths),
+  body: a.body * b.body,
+  light: a.light * b.light,
+  fireproof: a.fireproof || b.fireproof,
+  guard: Math.max(a.guard, b.guard),
+  cushion: a.cushion || b.cushion,
+});
+
+/** Halos take a whole mode to earn, and are worth it. */
+export const HALO_PERKS: Record<Exclude<HaloId, 'halo-none'>, PerkDef> = {
+  'halo-frost': perk('Ice armor', 'Start every run with a Frost Shield: it saves you from one crash or fall', { guard: 1 }),
+  'halo-ember': perk('Heart of fire', 'Spikes and lava tides cannot hurt you. Hop recharges 30% faster', { fireproof: true, hopCooldown: 0.7 }),
+  'halo-gold': perk('Guardian angel', 'A Frost Shield at the start, and a new one at every checkpoint', { guard: 2 }),
+};
+
+/** Everything the skater wears, together. */
+export const perkOf = (skin: SkinId, trail: TrailId, halo: HaloId = 'halo-none'): Perk => {
+  let p: Perk = PERKS[skin];
+  if (trail !== 'none') p = join(p, TRAIL_PERKS[trail]);
+  if (halo !== 'halo-none') p = join(p, HALO_PERKS[halo]);
+  return p;
 };

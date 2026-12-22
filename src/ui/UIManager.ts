@@ -1,7 +1,7 @@
 import { HALOS, SKINS, TRAILS, type HaloId, type SkinId, type TrailId, type UnlockRule } from '../config/cosmetics';
 import { sound } from '../audio/SoundEngine';
 import type { DeathCause, Game } from '../Game';
-import { PERKS, TRAIL_PERKS, type PerkDef } from '../config/perks';
+import { HALO_PERKS, PERKS, TRAIL_PERKS, type PerkDef } from '../config/perks';
 import { SKIP_DEATHS } from '../level/Assist';
 import { solveLevel } from '../level/Bot';
 import { STORY, WORLDS, getLevel, ghostKeyOf, levelLabel, nextLevelId, parOf, worldOf, type WorldDef } from '../level/campaign/worlds';
@@ -670,7 +670,7 @@ export class UIManager {
     return [
       ...SKINS.filter((x) => u.skins.includes(x.id)).map((x) => ({ key: `skin:${x.id}`, id: x.id, name: x.name, rule: x.unlock, perk: PERKS[x.id] })),
       ...TRAILS.filter((x) => u.trails.includes(x.id)).map((x) => ({ key: `trail:${x.id}`, id: x.id, name: x.name, rule: x.unlock, ...(x.id === 'none' ? {} : { perk: TRAIL_PERKS[x.id] }) })),
-      ...HALOS.filter((x) => u.halos.includes(x.id)).map((x) => ({ key: `halo:${x.id}`, id: x.id, name: x.name, rule: x.unlock })),
+      ...HALOS.filter((x) => u.halos.includes(x.id)).map((x) => ({ key: `halo:${x.id}`, id: x.id, name: x.name, rule: x.unlock, ...(x.id === 'halo-none' ? {} : { perk: HALO_PERKS[x.id] }) })),
     ];
   }
 
@@ -982,7 +982,7 @@ export class UIManager {
         : this.shopTab === 'trails'
           ? TRAILS.map((t) => ({ id: t.id, name: t.name, rule: t.unlock, unlocked: p.isTrailUnlocked(t.id), equipped: p.trail === t.id }))
           : HALOS.map((t) => ({ id: t.id, name: t.name, rule: t.unlock, unlocked: p.isHaloUnlocked(t.id), equipped: p.halo === t.id }));
-    const perks: Partial<Record<string, PerkDef>> = this.shopTab === 'skins' ? PERKS : this.shopTab === 'trails' ? TRAIL_PERKS : {};
+    const perks: Partial<Record<string, PerkDef>> = this.shopTab === 'skins' ? PERKS : this.shopTab === 'trails' ? TRAIL_PERKS : HALO_PERKS;
     // Ad rewards only exist where a real ad can play; items already unlocked stay.
     const adsOn = sdk.available || import.meta.env.DEV;
     const shown = items.filter((it) => it.rule.kind !== 'ad' || it.unlocked || adsOn);
@@ -998,7 +998,7 @@ export class UIManager {
           (it) => `<div class="item ${it.equipped ? 'equipped' : ''}">
             <canvas width="384" height="288" data-prev="${it.id}"></canvas>
             <div class="name">${it.name}</div>
-            <div class="perk">${perks[it.id] ? `<b>${perks[it.id]!.name}</b>${perks[it.id]!.text}` : this.shopTab === 'trails' ? 'Plain skating, no bonus' : it.id === 'halo-none' ? 'Bare ears' : 'Worn with pride, just for show'}</div>
+            <div class="perk">${perks[it.id] ? `<b>${perks[it.id]!.name}</b>${perks[it.id]!.text}` : this.shopTab === 'trails' ? 'Plain skating, no bonus' : 'Bare ears, no bonus'}</div>
             <div class="req">${it.unlocked ? (it.equipped ? 'Equipped' : 'Unlocked') : [ruleLabel(it.rule), p.ruleProgress(it.rule)].filter(Boolean).join(' · ')}</div>
             ${
               it.equipped

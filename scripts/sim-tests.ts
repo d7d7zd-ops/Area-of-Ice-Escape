@@ -15,7 +15,7 @@ import { FROST_LEVELS, FrostEnergy, gradeFor } from '../src/level/FrostEnergy';
 import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson, type Tip } from '../src/level/levels/practice';
 import { Camera } from '../src/engine/Camera';
 import { nitroFlow } from '../src/level/NitroFlow';
-import { NO_PERK, PERKS, TRAIL_PERKS, perkOf } from '../src/config/perks';
+import { HALO_PERKS, NO_PERK, PERKS, TRAIL_PERKS, perkOf } from '../src/config/perks';
 import { SKINS, TRAILS, type SkinId } from '../src/config/cosmetics';
 import { Storage } from '../src/engine/Storage';
 import { medalsFor, Progress } from '../src/level/Progress';
@@ -639,6 +639,42 @@ const sim = (level: LevelData): Sim => {
     return s.deaths.length;
   });
   check('perk ghost: near misses', hits.join() === '1,0', hits.join());
+}
+
+// ---- Halo perks ----
+{
+  const spike: EntityConfig = { type: 'spike', pos: { x: 12, y: 10 }, radius: 0.5, cycleTime: 9, activeDuration: 8.8, telegraphTime: 0.05 };
+  const tide: EntityConfig = { type: 'tide', from: { x: 18, y: 0 }, to: { x: 26, y: 20 }, cycleTime: 9, activeDuration: 8.8, telegraphTime: 0.05 };
+  const die = (e: EntityConfig, perk: typeof NO_PERK) => {
+    const s = sim(lane(TileType.Ice, [e]));
+    s.p.perk = perk;
+    s.lv.setPerk(perk);
+    s.run(4);
+    return s.deaths.length > 0;
+  };
+  const ember = perkOf('black-cat', 'none', 'halo-ember');
+  const seen = [die(spike, NO_PERK), die(spike, ember), die(tide, NO_PERK), die(tide, ember)].join();
+  check('halo ember: spikes and lava tide do nothing', seen === 'true,false,true,false', seen);
+
+  const run = (id: 'halo-frost' | 'halo-gold') => {
+    const a = new Assist();
+    a.perk = HALO_PERKS[id];
+    const out: boolean[] = [];
+    a.reset();
+    out.push(a.shield); // start of a run
+    a.shield = false; // spent
+    a.checkpoint();
+    out.push(a.shield); // next checkpoint
+    a.shield = false;
+    a.reset(true);
+    out.push(a.shield); // next level of a One Life run
+    a.reset();
+    out.push(a.shield); // new run
+    return out.join();
+  };
+  check('halo frost: one shield per run', run('halo-frost') === 'true,false,false,true', run('halo-frost'));
+  check('halo gold: a shield at every checkpoint', run('halo-gold') === 'true,true,true,true', run('halo-gold'));
+  check('halo: none adds nothing', perkOf('seal', 'none', 'halo-none') === PERKS.seal);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');

@@ -1,10 +1,10 @@
 /**
  * Checks that no character and trail together make a campaign level unbeatable: the bot replays
- * every level with each pair, at Normal and Hard speed.
+ * every level with each pair, and the halo that changes the simulation with the closest pairs, at Normal and Hard speed.
  * Usage: npm run perks [-- <part> <parts>]   (split the levels to run parts side by side)
  */
 import { PERKS, perkOf } from '../src/config/perks';
-import { TRAILS, type SkinId } from '../src/config/cosmetics';
+import { HALOS, TRAILS, type SkinId } from '../src/config/cosmetics';
 import { solveLevel } from '../src/level/Bot';
 import { WORLDS, getLevel, levelLabel } from '../src/level/campaign/worlds';
 
@@ -17,11 +17,12 @@ for (const id of ids) {
     // These two only help after a hit; one of them stands for "trail alone".
     if (skin === 'capybara') continue;
     for (const { id: trail } of TRAILS.filter((t) => t.id !== 'firefly')) // only lights the way
+      for (const { id: halo } of HALOS.filter((h) => h.id === 'halo-none' || (h.id === 'halo-ember' && (trail === 'none' || trail === 'phantom'))))
       for (const speed of new Set([1, L.hardScale])) {
-      const s = solveLevel(L.data, L.route, 8, speed, perkOf(skin, trail));
+      const s = solveLevel(L.data, L.route, 8, speed, perkOf(skin, trail, halo));
       if (s.ok) continue;
       failed++;
-      console.log(`FAILED ${levelLabel(id)} ${skin} + ${trail} ×${speed}: ${s.best.result} ${s.best.deathCause ?? ''} at ${s.best.deathAt?.x.toFixed(1)}, ${s.best.deathAt?.y.toFixed(1)}`);
+      console.log(`FAILED ${levelLabel(id)} ${skin} + ${trail} + ${halo} ×${speed}: ${s.best.result} ${s.best.deathCause ?? ''} at ${s.best.deathAt?.x.toFixed(1)}, ${s.best.deathAt?.y.toFixed(1)}`);
     }
   }
 }

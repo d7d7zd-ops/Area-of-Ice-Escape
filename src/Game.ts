@@ -140,7 +140,7 @@ export class Game {
 
   restartLevel(sameRun = false): void {
     // Demos follow a route timed for the plain rules.
-    const perk = this.demo ? NO_PERK : perkOf(this.skin, this.trailStyle);
+    const perk = this.demo ? NO_PERK : perkOf(this.skin, this.trailStyle, this.halo);
     this.player.perk = this.assist.perk = perk;
     this.levels.setPerk(perk);
     this.trail.clear();
@@ -336,7 +336,7 @@ export class Game {
           sound.checkpoint();
           this.particles.puff(p.pos.x, p.pos.y, 14, '#33E1FF', 3);
           this.addFx('ring', ev.cp.pos.x, ev.cp.pos.y, '#33E1FF', 0.6, undefined, 2.2);
-          this.addFx('text', ev.cp.pos.x, ev.cp.pos.y - 0.6, '#BFF6FF', 1.1, 'CHECKPOINT', 0.42);
+          this.addFx('text', ev.cp.pos.x, ev.cp.pos.y - 0.6, '#BFF6FF', 1.1, this.assist.checkpoint() ? 'NEW SHIELD!' : 'CHECKPOINT', 0.42);
           break;
         case 'finish':
           this.clearedT = 0;
