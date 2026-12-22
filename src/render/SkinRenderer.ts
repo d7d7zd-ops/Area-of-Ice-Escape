@@ -247,23 +247,24 @@ const drawKitten = (ctx: CanvasRenderingContext2D, k: number, t: number, heading
     ctx.stroke();
   }
   // Silhouette: body + head + ears, outlined
-  const shape = (pad: number): void => {
+  const shape = (pad: number, col: string): void => {
+    ctx.fillStyle = col;
     ctx.beginPath();
     ctx.ellipse(0, 0.3 * k, 0.3 * k + pad, 0.22 * k + pad, 0, 0, Math.PI * 2);
-    ctx.moveTo(0.5 * k + pad, -0.04 * k);
+    ctx.fill();
+    ctx.beginPath();
     ctx.ellipse(0, -0.04 * k, 0.5 * k + pad, 0.43 * k + pad, 0, 0, Math.PI * 2);
+    ctx.fill();
     for (const sg of [-1, 1]) {
+      ctx.beginPath();
       ctx.moveTo(sg * 0.14 * k, -0.38 * k);
       ctx.quadraticCurveTo(sg * (0.34 * k + pad), -(0.8 * k + pad), sg * (0.46 * k + pad * 0.5), -0.22 * k);
       ctx.closePath();
+      ctx.fill();
     }
   };
-  ctx.fillStyle = RIM;
-  shape(0.045 * k);
-  ctx.fill();
-  ctx.fillStyle = FUR;
-  shape(0);
-  ctx.fill();
+  shape(0.045 * k, RIM);
+  shape(0, FUR);
   // Inner ears
   ctx.fillStyle = PINK;
   for (const sg of [-1, 1]) {
@@ -311,34 +312,23 @@ const drawKitten = (ctx: CanvasRenderingContext2D, k: number, t: number, heading
   ctx.fill();
 };
 
+const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
+
 type P3 = readonly [number, number, number];
 
-/** Markings painted on the ball, as directions on a unit sphere (x right, y down, z to the viewer). */
+/** The kitten's key features as directions on a unit sphere (x right, y down, z to the viewer). */
 const BALL = {
-  bellyFur: [0, 0.9, 0.42] as P3,
-  eyes: [[-0.36, -0.08, 0.93], [0.36, -0.08, 0.93]] as P3[],
-  glints: [[-0.42, -0.2, 0.88], [0.3, -0.2, 0.93]] as P3[],
-  cheeks: [[-0.6, 0.22, 0.77], [0.6, 0.22, 0.77]] as P3[],
-  nose: [0, 0.16, 0.99] as P3,
-  paws: [[-0.34, 0.8, 0.5], [0.34, 0.8, 0.5], [-0.36, 0.78, -0.5], [0.36, 0.78, -0.5]] as P3[],
-  ears: [-1, 1].map((sg) => ({
-    base: [[sg * 0.2, -0.93, 0.3], [sg * 0.8, -0.55, 0.22]] as [P3, P3],
-    tip: [sg * 0.82, -1.3, 0.12] as P3,
-  })),
-  /** Tail from the rump over the back; the last points are the pale tip. */
-  tail: Array.from({ length: 13 }, (_, i): P3 => {
-    const a = 1.05 - (i / 12) * 2.3;
-    const x = 0.34 * Math.sin((i / 12) * Math.PI);
-    const c = Math.sqrt(1 - x * x);
-    return [x, Math.sin(a) * c, -Math.cos(a) * c];
-  }),
+  eyes: [[-0.41, -0.06, 0.91], [0.41, -0.06, 0.91]] as P3[],
+  glints: [[-0.48, -0.19, 0.86], [0.32, -0.19, 0.93]] as P3[],
+  nose: [0, 0.22, 0.975] as P3,
+  ears: [[-0.56, -0.8, 0.2], [0.56, -0.8, 0.2]] as P3[],
 };
 
 /** Camera tilt the ball is seen under: 0 = straight down, PI/2 = from the side. */
-const BALL_TILT = 0.85;
+const BALL_TILT = 1.2;
 
 /**
- * Curled-up ball, rolled for real: face, paws and tail are painted on a sphere that turns about
+ * Curled-up ball, rolled for real: just the kitten's ears, eyes and nose on a sphere that turns about
  * the axis across the direction of travel, so the face tips forward, disappears underneath and
  * comes back over the top. At every full turn the kitten looks straight out, right way up.
  */
@@ -367,76 +357,45 @@ const drawCatBall = (ctx: CanvasRenderingContext2D, k: number, roll: number, hea
     ctx.ellipse(x * r * Math.cos(ang), y * r * Math.cos(ang), r * Math.sin(ang) * z, r * Math.sin(ang), Math.atan2(y, x), 0, Math.PI * 2);
     ctx.fill();
   };
-  const ear = (e: (typeof BALL.ears)[number], front: boolean): void => {
-    const tip = turn(e.tip);
-    if (tip[2] > 0 !== front) return;
-    const a = turn(e.base[0]);
-    const b = turn(e.base[1]);
-    const tri = (f: number): void => {
-      const mx = (a[0] + b[0]) / 2;
-      const my = (a[1] + b[1]) / 2;
-      ctx.beginPath();
-      ctx.moveTo((mx + (a[0] - mx) * f) * r, (my + (a[1] - my) * f) * r);
-      ctx.lineTo((mx + (tip[0] - mx) * f) * r, (my + (tip[1] - my) * f) * r);
-      ctx.lineTo((mx + (b[0] - mx) * f) * r, (my + (b[1] - my) * f) * r);
-      ctx.closePath();
-    };
-    ctx.lineJoin = 'round';
-    tri(1);
-    ctx.strokeStyle = RIM;
-    ctx.lineWidth = 0.1 * k;
-    ctx.stroke();
-    ctx.fillStyle = FUR;
+  const ears = BALL.ears.map(turn);
+  /** A rounded ear from `from`·r outward: fixed width, so it never thins to a line as it turns. */
+  const ear = (e: P3, from: number, width: number, length: number): void => {
+    const flat = Math.hypot(e[0], e[1]) || 1e-6;
+    const ux = e[0] / flat;
+    const uy = e[1] / flat;
+    const bx = e[0] * r * from;
+    const by = e[1] * r * from;
+    const len = flat * length;
+    ctx.beginPath();
+    ctx.moveTo(bx - uy * width, by + ux * width);
+    ctx.quadraticCurveTo(bx + ux * len, by + uy * len, bx + uy * width, by - ux * width);
+    ctx.closePath();
     ctx.fill();
-    if (front) {
-      tri(0.6);
-      ctx.fillStyle = PINK;
-      ctx.fill();
-    }
+  };
+  const silhouette = (pad: number, col: string): void => {
+    ctx.fillStyle = col;
+    for (const e of ears) ear(e, 0.7, 0.42 * r + pad, 1.75 * r + pad * 2);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + pad, 0, Math.PI * 2);
+    ctx.fill();
   };
 
   ctx.save();
-  // A little bounce, once per turn.
-  ctx.translate(0, 0.06 * k - Math.abs(Math.sin(roll / 2)) * 0.07 * k);
-  for (const e of BALL.ears) ear(e, false);
-  ctx.fillStyle = RIM;
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 0.05 * k, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = FUR;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fill();
-
+  ctx.translate(0, 0.06 * k);
+  silhouette(0.045 * k, RIM);
+  silhouette(0, FUR);
+  // Pink inner ears show while the face side is toward us and the ear stands up from the ball.
+  const facing = turn([0, 0, 1])[2];
   ctx.save();
-  ctx.clip();
-  patch(BALL.bellyFur, 0.62, '#4B4866');
-  for (const q of BALL.paws) {
-    patch(q, 0.2, '#F4F1FF');
-    patch(q, 0.1, PINK);
+  const alpha = ctx.globalAlpha;
+  ctx.fillStyle = PINK;
+  for (const e of ears) {
+    ctx.globalAlpha = alpha * clamp01(facing * 2.5) * clamp01((Math.hypot(e[0], e[1]) - 0.6) * 4);
+    ear(e, 0.88, 0.24 * r, 0.95 * r);
   }
-  ctx.lineCap = 'round';
-  ctx.lineWidth = 0.17 * k;
-  for (let i = 1; i < BALL.tail.length; i++) {
-    const a = turn(BALL.tail[i - 1]!);
-    const b = turn(BALL.tail[i]!);
-    if (a[2] <= 0 || b[2] <= 0) continue;
-    ctx.strokeStyle = i > 9 ? '#F4F1FF' : '#6C688F';
-    ctx.beginPath();
-    ctx.moveTo(a[0] * r, a[1] * r);
-    ctx.lineTo(b[0] * r, b[1] * r);
-    ctx.stroke();
-  }
-  for (const q of BALL.cheeks) patch(q, 0.14, 'rgba(255,120,160,0.55)');
-  for (const q of BALL.eyes) patch(q, 0.25, '#FFE36E');
-  for (const q of BALL.glints) patch(q, 0.08, '#FFFFFF');
-  patch(BALL.nose, 0.07, PINK);
   ctx.restore();
-  for (const e of BALL.ears) ear(e, true);
-  // Fixed glossy highlight (does not spin) sells the sphere.
-  ctx.fillStyle = 'rgba(210,230,255,0.22)';
-  ctx.beginPath();
-  ctx.ellipse(-r * 0.45, -r * 0.55, r * 0.28, r * 0.13, -0.6, 0, Math.PI * 2);
-  ctx.fill();
+  for (const q of BALL.eyes) patch(q, 0.27, '#FFE36E');
+  for (const q of BALL.glints) patch(q, 0.09, '#FFFFFF');
+  patch(BALL.nose, 0.06, PINK);
   ctx.restore();
 };

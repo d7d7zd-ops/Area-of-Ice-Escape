@@ -311,7 +311,7 @@ export class Game {
     this.curl += ((sliding ? 1 : 0) - this.curl) * Math.min(1, dt * 14);
     // Roll forward with travel, slower than a no-slip ball so the turning face stays readable.
     if (this.curl < 0.05) this.roll = 0;
-    else this.roll += (Math.hypot(p.velocity.x, p.velocity.y) / 0.55) * dt;
+    else this.roll += (Math.hypot(p.velocity.x, p.velocity.y) / 0.7) * dt;
 
     // Ice chips while carving hard.
     if (!p.airborne && p.surface !== TileType.Snow && p.surface !== TileType.Void && p.turnIntensity > 0.55) {

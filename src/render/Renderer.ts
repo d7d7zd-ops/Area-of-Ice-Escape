@@ -387,7 +387,7 @@ export class Renderer {
     ctx.globalAlpha = 0.38;
     ctx.translate(g.x, g.y - 0.12);
     ctx.rotate(g.heading);
-    drawSkin(ctx, view.player.skin, VISUAL_R * skinScale(view.player.skin), view.time, g.heading, { curl: 1, roll: view.time * 9.5 });
+    drawSkin(ctx, view.player.skin, VISUAL_R * skinScale(view.player.skin), view.time, g.heading, { curl: 1, roll: view.time * 7.5 });
     ctx.restore();
   }
 
