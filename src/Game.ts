@@ -7,6 +7,7 @@ import { GameLoop } from './engine/GameLoop';
 import { InputManager, type MetaKey } from './engine/InputManager';
 import { easeOutBack, lerp } from './engine/MathUtil';
 import { simStep, type DeathCause, type SimEvent } from './engine/SimCore';
+import { Assist } from './level/Assist';
 import { Bot, type BotRoute } from './level/Bot';
 import { GhostRecorder } from './level/GhostRecorder';
 import { LevelManager } from './level/LevelManager';
@@ -22,6 +23,8 @@ export interface LoadOptions {
   timeScale?: number;
   /** Ghost / best-time storage key (default `L<id>`). */
   ghostKey?: string;
+  /** Offer the Frost Shield and section skip to a stuck player. */
+  assist?: boolean;
 }
 
 export interface GameOptions {
@@ -41,6 +44,7 @@ export class Game {
   readonly camera = new Camera();
   readonly levels = new LevelManager();
   readonly player = new PlayerPhysics();
+  readonly assist = new Assist();
   readonly particles = new ParticleSystem(700);
   private readonly renderer: Renderer;
 
@@ -73,7 +77,7 @@ export class Game {
   skin: SkinId = 'black-cat';
   trailStyle: TrailId = 'ice-mist';
   /** UI hooks. */
-  onCleared: ((r: { time: number; deaths: number; starIds: number[]; newBest: boolean }) => void) | null = null;
+  onCleared: ((r: { time: number; deaths: number; starIds: number[]; newBest: boolean; skipped: boolean }) => void) | null = null;
   onDeath: ((cause: DeathCause) => void) | null = null;
   onMetaKey: ((k: MetaKey) => void) | null = null;
   /** Called every rendered frame (HUD refresh). */
@@ -113,6 +117,7 @@ export class Game {
     this.loop.timeScale = opts.timeScale ?? 1;
     this.ghost.load(opts.ghostKey ?? `L${level.id}`);
     this.ghostEnabled = opts.ghostKey !== '__demo';
+    this.assist.enabled = !!opts.assist;
     this.player.hopUnlocked = level.unlockHop || this.opts.forceHop;
     this.input.hopEnabled = this.player.hopUnlocked;
     this.restartLevel();
@@ -122,6 +127,7 @@ export class Game {
     this.trail.clear();
     if (this.autopilot) this.autopilot.bot = new Bot(this.autopilot.route, this.autopilot.waits);
     this.levels.restart();
+    this.assist.reset();
     this.ghost.reset();
     this.newBest = false;
     this.clearedSent = false;
@@ -135,6 +141,7 @@ export class Game {
 
   private spawnAt(): void {
     this.player.reset(this.levels.activeCheckpoint);
+    this.assist.clearSpots();
     this.curl = 0;
     this.trail.cut();
     this.spawnPopT = 0;
@@ -224,6 +231,7 @@ export class Game {
             deaths: lv.deaths,
             starIds: lv.world.stars.filter((s) => s.taken).map((s) => s.cfg.id),
             newBest: this.newBest,
+            skipped: this.assist.skipped,
           });
       }
       lv.tick(dt, false);
@@ -240,11 +248,14 @@ export class Game {
     const steer = this.resolveInput();
     const p = this.player;
     simStep(lv, p, steer, dt, this.events);
+    this.assist.update(lv, p, dt);
     if (this.ghostEnabled && (lv.timerRunning || this.events.some((e) => e.kind === 'finish'))) this.ghost.record(p.pos.x, p.pos.y, p.heading, true);
     for (const ev of this.events) {
       switch (ev.kind) {
         case 'death':
-          this.kill(ev.cause);
+          if (this.assist.immuneTo(ev.cause)) break;
+          if (this.assist.rescue(p, ev.cause)) this.onRescued();
+          else this.kill(ev.cause);
           return;
         case 'hop': {
           sound.hop();
@@ -295,7 +306,7 @@ export class Game {
           this.clearedT = 0;
           sound.stopContinuous();
           sound.victory();
-          this.newBest = this.ghostEnabled ? this.ghost.finish(lv.time) : false;
+          this.newBest = this.ghostEnabled && !this.assist.skipped ? this.ghost.finish(lv.time) : false;
           for (let i = 0; i < 7; i++) this.particles.burstShards(p.pos.x, p.pos.y, ['#FF2E63', '#FFD400', '#5CE1E6', '#FFFFFF', '#A855F7', '#7CFF6B'], 10);
           this.addFx('ring', p.pos.x, p.pos.y, '#FFFFFF', 0.7, undefined, 3);
           break;
@@ -426,6 +437,40 @@ export class Game {
     };
   }
 
+  /** The Frost Shield took the hit: burst the bubble and wait for the player to steer again. */
+  private onRescued(): void {
+    const { x, y } = this.player.pos;
+    this.curl = 0;
+    this.trail.cut();
+    this.input.flush();
+    sound.stopContinuous();
+    sound.crystal();
+    this.camera.shake(0.12, 0.15);
+    this.particles.burstShards(x, y, ['#DFFBFF', '#8FF6FF', '#FFFFFF'], 12);
+    this.addFx('ring', x, y, '#BFF6FF', 0.6, undefined, 1.8);
+    this.addFx('text', x, y, '#BFF6FF', 1.1, 'SAVED!', 0.5);
+  }
+
+  /** Move on to the next checkpoint, or clear the level when stuck on its last section. */
+  skipSection(): void {
+    const lv = this.levels;
+    if (!this.assist.canSkip(lv)) return;
+    this.assist.skipped = true;
+    if (lv.skipCheckpoint()) {
+      lv.state = 'playing';
+      lv.respawnReset();
+      this.spawnAt();
+      this.camera.pullTo(lv.activeCheckpoint.pos, 0.35);
+      sound.checkpoint();
+    } else {
+      lv.state = 'cleared';
+      lv.timerRunning = false;
+      this.clearedT = 0;
+      this.player.speed = 0;
+      sound.stopContinuous();
+    }
+  }
+
   /** Death: shatter, 70 ms hit-stop, shake, camera pull, respawn at 320 ms. */
   kill(cause: DeathCause): void {
     this.lastDeathCause = cause;
@@ -437,6 +482,7 @@ export class Game {
     const shards = this.skin === 'black-cat' ? ['#1B1B26', pal.iceTop, '#FFFFFF', '#E8314A'] : ['#E9FBFF', pal.iceTop, '#FFFFFF', pal.iceSide];
     this.particles.burstShards(p.pos.x, p.pos.y, shards, n);
     lv.registerDeath();
+    this.assist.onDeath(lv);
     sound.crash();
     sound.stopContinuous();
     lv.state = 'dying';
@@ -494,6 +540,7 @@ export class Game {
         hopFlash: this.hopFlash,
         curl: this.curl,
         roll: this.roll,
+        shield: this.assist.shield ? 1 : this.assist.immunity > 0 ? 0.35 + 0.35 * Math.sin(this.simTime * 24) : 0,
         skin: this.skin,
       },
       trail: { trail: this.trail, style: this.trailStyle, now: this.simTime },
@@ -520,9 +567,9 @@ export class Game {
   }
 
   /** Snapshot for the DOM HUD. */
-  get hud(): { id: number; name: string; deaths: number; time: number; stars: number; starsTotal: number } {
+  get hud(): { id: number; name: string; deaths: number; time: number; stars: number; starsTotal: number; par: number; canSkip: boolean; skipped: boolean } {
     const lv = this.levels;
-    return { id: lv.level.id, name: lv.level.name, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, starsTotal: lv.world.stars.length };
+    return { id: lv.level.id, name: lv.level.name, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, starsTotal: lv.world.stars.length, par: lv.level.parTime, canSkip: this.assist.canSkip(lv), skipped: this.assist.skipped };
   }
 }
 

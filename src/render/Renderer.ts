@@ -7,6 +7,7 @@ import { SLAB_DEPTH, TileBaker } from './TileBaker';
 import { drawTrail, type Trail } from './TrailRenderer';
 import type { Camera } from '../engine/Camera';
 import type { HopButton } from '../engine/InputManager';
+import { nitroFlow } from '../level/NitroFlow';
 import { TileType, type LevelData, type Vec2 } from '../level/types';
 import type { EntityWorld } from '../level/EntityWorld';
 import type { CrackState } from '../level/LevelManager';
@@ -48,6 +49,8 @@ export interface FrameView {
     /** Cat pose: 0 standing → 1 curled ball, and the ball's roll angle. */
     curl: number;
     roll: number;
+    /** Frost Shield bubble: 0 = none, 1 = full; flickers while immune after a rescue. */
+    shield: number;
   };
   trail: { trail: Trail; style: TrailId; now: number };
   fx: readonly FxItem[];
@@ -165,6 +168,7 @@ export class Renderer {
     const W = level.width;
     const cracks = view.cracks;
     const t = view.time;
+    const flow = nitroFlow(level);
     const solidAt = (x: number, y: number): boolean => {
       const tt = g[y]?.[x];
       if (tt === undefined || tt === TileType.Void) return false;
@@ -176,15 +180,19 @@ export class Renderer {
       for (let x = x0; x <= x1; x++) {
         const tt = row[x]!;
         if (tt === TileType.NitroIce) {
-          // Scrolling white chevrons.
+          // White chevrons scrolling along the lane, fading at both ends of their tile.
           const off = (t * 2.2 + (x % 2) * 0.5) % 1;
-          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+          const a = flow.get(y * W + x) ?? 0;
+          const c = Math.cos(a);
+          const s = Math.sin(a);
+          const tip = off - 0.5;
+          const at = (u: number, v: number): [number, number] => [x + 0.5 + u * c - v * s, y + 0.5 + u * s + v * c];
+          ctx.strokeStyle = `rgba(255,255,255,${0.65 * Math.min(1, Math.sin(off * Math.PI) * 1.8)})`;
           ctx.lineWidth = 0.08;
           ctx.beginPath();
-          const cx = x + off;
-          ctx.moveTo(cx - 0.18, y + 0.28);
-          ctx.lineTo(cx + 0.08, y + 0.5);
-          ctx.lineTo(cx - 0.18, y + 0.72);
+          ctx.moveTo(...at(tip - 0.18, -0.22));
+          ctx.lineTo(...at(tip + 0.08, 0));
+          ctx.lineTo(...at(tip - 0.18, 0.22));
           ctx.stroke();
         } else if (tt === TileType.CurseIce) {
           // Slowly rotating vortex.
@@ -433,6 +441,16 @@ export class Renderer {
     ctx.rotate(lean);
     drawSkin(ctx, pl.skin, r * skinScale(pl.skin), view.time, lean, { curl: pl.curl, roll: pl.roll });
     ctx.restore();
+
+    if (pl.shield > 0) {
+      ctx.fillStyle = `rgba(190,245,255,${0.22 * pl.shield})`;
+      ctx.strokeStyle = `rgba(255,255,255,${0.95 * pl.shield})`;
+      ctx.lineWidth = 0.06;
+      ctx.beginPath();
+      ctx.arc(x, y - 0.12 - lift, 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     if (pl.cursed) this.drawCurseIcon(x, y - 1.05, view.time);
 

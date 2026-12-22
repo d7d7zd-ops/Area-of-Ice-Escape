@@ -25,7 +25,9 @@
   z-index: 10;
 }
 #ui * { box-sizing: border-box; }
-#ui button { font-family: inherit; font-size: inherit; color: inherit; cursor: pointer; }
+#ui button { font-family: inherit; font-size: inherit; cursor: pointer; }
+/* No specificity, so button variants can set their own text colour. */
+:where(#ui button) { color: inherit; }
 .hidden { display: none !important; }
 
 /* ---------------------------------------------------------------- HUD */
@@ -40,6 +42,11 @@
   border: 1px solid var(--line);
 }
 .badge.deaths { background: rgba(255, 46, 99, 0.88); border-color: rgba(255, 255, 255, 0.25); }
+.badge .par { margin-left: 0.5em; color: var(--gold); font-size: 0.85em; }
+.badge .par.missed { color: #fff; opacity: 0.45; text-decoration: line-through; }
+.skip-btn { position: absolute; left: 50%; bottom: calc(18px + var(--sab)); transform: translateX(-50%); pointer-events: auto; background: rgba(6, 16, 31, 0.8); border-color: var(--cyan); }
+.skip-btn:hover, .skip-btn:focus-visible { background: rgba(20, 60, 80, 0.9); }
+.skip-btn:active { transform: translateX(-50%) scale(0.96); }
 .badge.deaths.bump { animation: bump 0.25s ease-out; }
 @keyframes bump { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
 .hud-right {
@@ -137,6 +144,7 @@
 .card .num { font-size: 1.9em; font-weight: 900; line-height: 1; }
 .card .name { font-weight: 800; font-size: 0.85em; opacity: 0.9; }
 .card .meta { font-size: 0.75em; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.card .goal { font-size: 0.75em; color: var(--gold); font-variant-numeric: tabular-nums; }
 .card.locked { opacity: 0.45; cursor: default; }
 .card.next { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(255, 212, 0, 0.25); }
 .stars { letter-spacing: 0.1em; color: var(--gold); font-size: 1.05em; }

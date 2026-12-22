@@ -8,7 +8,11 @@ import { LevelManager } from '../src/level/LevelManager';
 import { validateLevel } from '../src/level/LevelValidator';
 import { GhostRecorder, ghostCodec } from '../src/level/GhostRecorder';
 import { generateDaily, utcDateKey } from '../src/level/DailyGenerator';
+import { Assist, SHIELD_DEATHS, SKIP_DEATHS } from '../src/level/Assist';
 import { solveLevel } from '../src/level/Bot';
+import { WORLDS, getLevel, levelLabel, parOf } from '../src/level/campaign/worlds';
+import { nitroFlow } from '../src/level/NitroFlow';
+import { medalsFor } from '../src/level/Progress';
 import { GridBuilder } from '../src/level/levels/builder';
 import { TileType, type EntityConfig, type LevelData } from '../src/level/types';
 import { PlayerPhysics, type SteerInput } from '../src/physics/PlayerPhysics';
@@ -284,6 +288,93 @@ const sim = (level: LevelData): Sim => {
   }
   check('daily: 30 consecutive days validate and solve', ok === 30, `${ok}/30`);
   check('daily: utc key format', /^\d{4}-\d{2}-\d{2}$/.test(utcDateKey()));
+}
+
+// ---- Nitro arrows point the way the skater travels, on every campaign level and daily ----
+{
+  const wrong = new Set<string>();
+  let tiles = 0;
+  const checkFlow = (name: string, lv: LevelData, path: { x: number; y: number }[]): void => {
+    const flow = nitroFlow(lv);
+    for (let i = 0; i + 2 < path.length; i++) {
+      const p = path[i]!;
+      const q = path[i + 2]!;
+      const x = Math.floor(p.x);
+      const y = Math.floor(p.y);
+      if (lv.grid[y]?.[x] !== TileType.NitroIce || Math.hypot(q.x - p.x, q.y - p.y) < 0.3) continue;
+      tiles++;
+      const a = flow.get(y * lv.width + x);
+      if (a === undefined || Math.cos(a) * (q.x - p.x) + Math.sin(a) * (q.y - p.y) <= 0) wrong.add(name);
+    }
+  };
+  for (const w of WORLDS) for (const l of w.levels) {
+    const L = getLevel(l.id);
+    if (L.data.nitroPaths) checkFlow(levelLabel(l.id), L.data, solveLevel(L.data, L.route).best.path);
+  }
+  let mirrored = 0;
+  for (let i = 0; i < 40; i++) {
+    const d = generateDaily(new Date(Date.UTC(2027, 0, 1) + i * 86400000).toISOString().slice(0, 10));
+    if (d.modifier !== 'Mirror Mode' || !d.level.nitroPaths) continue;
+    mirrored++;
+    checkFlow(`daily ${d.date}`, d.level, solveLevel(d.level, d.route, 6).best.path);
+  }
+  check('nitro: arrows follow the lane', !wrong.size && tiles > 500 && mirrored > 0, wrong.size ? [...wrong].join(' ') : `${tiles} samples, ${mirrored} mirrored dailies`);
+}
+
+// ---- Gold par: one rule for the whole campaign ----
+{
+  const off = WORLDS.flatMap((w) => w.levels).filter((l) => {
+    const L = getLevel(l.id);
+    return parOf(l.id) !== L.data.parTime || L.data.parTime !== Math.ceil(solveLevel(L.data, L.route).best.time * 1.2);
+  });
+  check('par: every level is the bot time + 20%', !off.length, off.map((l) => levelLabel(l.id)).join(' '));
+}
+
+// ---- Help for stuck players ----
+{
+  const s = sim(lane(TileType.Ice, [{ type: 'saw', waypoints: [{ x: 14, y: 10 }, { x: 14, y: 10.01 }], speed: 0.01, radius: 0.45 }]));
+  const a = new Assist();
+  const die = (n: number): void => { for (let i = 0; i < n; i++) { s.lv.registerDeath(); a.onDeath(s.lv); } };
+  die(SHIELD_DEATHS);
+  check('assist: nothing outside the campaign', !a.shield);
+  s.lv.restart();
+  a.enabled = true;
+  die(SHIELD_DEATHS - 1);
+  check('assist: no shield before the 5th death', !a.shield);
+  die(1);
+  check('assist: shield on the 5th death at a checkpoint', a.shield && !a.canSkip(s.lv));
+  const ev: SimEvent[] = [];
+  const go = (sec: number): string | null => {
+    for (let i = 0; i < sec / FIXED_DT; i++) {
+      simStep(s.lv, s.p, { targetAngle: 0, turnAxis: 0, forward: false, hop: false, hopFromForward: false, intent: true }, FIXED_DT, ev);
+      a.update(s.lv, s.p, FIXED_DT);
+      for (const e of ev) if (e.kind === 'death' && !a.immuneTo(e.cause)) return e.cause;
+    }
+    return null;
+  };
+  const cause = go(5) as 'saw';
+  const hitX = s.p.pos.x;
+  const saved = a.rescue(s.p, cause);
+  check('assist: shield rewinds to solid ground and waits', cause === 'saw' && saved && !a.shield && s.p.spawnHold && s.p.pos.x < hitX - 2 && s.lv.surfaceAt(s.p.pos.x, s.p.pos.y) === TileType.Ice, `x ${hitX.toFixed(1)} → ${s.p.pos.x.toFixed(1)}`);
+  check('assist: brief immunity carries past the saw', go(1.2) === null && s.p.pos.x > 15.5);
+  a.shield = true;
+  check('assist: an avalanche ignores the shield', !a.rescue(s.p, 'avalanche') && a.shield);
+  die(SKIP_DEATHS - SHIELD_DEATHS);
+  check('assist: skip offered after 10 deaths', a.canSkip(s.lv));
+  check('assist: a skipped run earns Bronze only', medalsFor(s.lv.level, 1, 0, 3, true).join() === 'bronze');
+
+  // Skip every section of every level that has gates: the last section must still be finishable.
+  const stuck: string[] = [];
+  for (const l of WORLDS.flatMap((w) => w.levels)) {
+    const L = getLevel(l.id);
+    if (!L.data.entities.some((e) => e.type === 'gate')) continue;
+    const lv = new LevelManager();
+    lv.load(L.data);
+    while (lv.skipCheckpoint());
+    lv.respawnReset();
+    if (lv.world.gates.some((g) => !g.open)) stuck.push(levelLabel(l.id));
+  }
+  check('assist: skipping never leaves a gate locked', !stuck.length, stuck.join(' '));
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');

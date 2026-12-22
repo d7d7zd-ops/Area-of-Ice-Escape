@@ -49,6 +49,8 @@ export interface RunResult {
   deaths: number;
   starIds: number[];
   mode?: Mode;
+  /** A section was skipped: Bronze only, no best time. */
+  skipped?: boolean;
 }
 
 export interface RunOutcome {
@@ -83,8 +85,9 @@ const fresh = (): SaveData => ({
 const emptyRecord = (): LevelRecord => ({ cleared: false, bestTime: null, bestDeaths: null, medals: [], stars: [], plays: 0 });
 
 /** Medals a single run qualifies for (Bronze: clear · Silver: ≤ N deaths · Gold: ≤ par · Platinum: 0 deaths + 3★). */
-export const medalsFor = (lv: LevelData, time: number, deaths: number, stars: number): Medal[] => {
+export const medalsFor = (lv: LevelData, time: number, deaths: number, stars: number, skipped = false): Medal[] => {
   const m: Medal[] = ['bronze'];
+  if (skipped) return m;
   if (deaths <= lv.silverMaxDeaths) m.push('silver');
   if (time <= lv.parTime) m.push('gold');
   if (deaths === 0 && stars >= 3) m.push('platinum');
@@ -203,15 +206,15 @@ export class Progress {
     const beforeTrails = TRAILS.filter((t) => this.isTrailUnlocked(t.id)).map((t) => t.id);
     const mode = r.mode ?? 'normal';
     const rec = { ...this.record(r.level.id, mode) };
-    const earned = medalsFor(r.level, r.time, r.deaths, r.starIds.length);
+    const earned = medalsFor(r.level, r.time, r.deaths, r.starIds.length, r.skipped);
     const newMedals = earned.filter((m) => !rec.medals.includes(m));
     const firstClear = !rec.cleared;
     const previousBest = rec.bestTime;
-    const newBestTime = previousBest === null || r.time < previousBest;
+    const newBestTime = !r.skipped && (previousBest === null || r.time < previousBest);
     rec.cleared = true;
     rec.plays++;
     rec.bestTime = newBestTime ? r.time : previousBest;
-    rec.bestDeaths = rec.bestDeaths === null ? r.deaths : Math.min(rec.bestDeaths, r.deaths);
+    if (!r.skipped) rec.bestDeaths = rec.bestDeaths === null ? r.deaths : Math.min(rec.bestDeaths, r.deaths);
     rec.medals = MEDAL_ORDER.filter((m) => rec.medals.includes(m) || earned.includes(m));
     rec.stars = [...new Set([...rec.stars, ...r.starIds])].sort();
     this.d.levels[this.key(r.level.id, mode)] = rec;

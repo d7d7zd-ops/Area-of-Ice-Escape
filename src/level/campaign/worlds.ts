@@ -10,7 +10,7 @@ import { world4Hand } from '../levels/world4';
 import type { LevelDef } from '../levels/course';
 import type { LevelData } from '../types';
 import { BAKED } from './baked';
-import { generateLevel, type GenSpec, type Mech } from './CampaignGen';
+import { generateLevel, parFor, type GenSpec, type Mech } from './CampaignGen';
 
 /** Story: a little black kitten drifts far from home and slides through four worlds to get back. */
 export const STORY = {
@@ -164,6 +164,8 @@ export const WORLDS: WorldDef[] = RAW.map(({ meta, entries }) => ({
 export const LEVEL_COUNT = WORLDS.reduce((n, w) => n + w.levels.length, 0);
 export const worldOf = (id: number): WorldDef => WORLDS[Math.floor(id / 100) - 1]!;
 export const levelLabel = (id: number): string => `${Math.floor(id / 100)}-${id % 100}`;
+/** Gold target time without building the level (level cards). */
+export const parOf = (id: number): number => BAKED[id]?.par ?? getLevel(id).data.parTime;
 export const nextLevelId = (id: number): number | null => {
   const w = Math.floor(id / 100);
   const n = id % 100;
@@ -192,6 +194,7 @@ export const getLevel = (id: number, opts: { fresh?: boolean } = {}): CampaignLe
   let out: CampaignLevel;
   if (e.kind === 'hand') {
     const data: LevelData = { ...e.def.data, id, name: e.name, theme: world.theme as LevelData['theme'] };
+    data.parTime = (opts.fresh ? undefined : BAKED[id]?.par) ?? parFor(solveLevel(data, e.def.route, 8, 1).best.time);
     let hardScale = opts.fresh ? 0 : (BAKED[id]?.hardScale ?? 0);
     if (!hardScale) {
       hardScale = 1;

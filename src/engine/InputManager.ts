@@ -2,7 +2,7 @@ import { MOUSE_REACQUIRE_PX, STICK_DEADZONE_PX } from '../config/constants';
 import type { Vec2 } from '../level/types';
 
 export type ControlMode = 'mouse' | 'keyboard' | 'touch';
-export type MetaKey = 'pause' | 'restart' | 'confirm' | 'mute';
+export type MetaKey = 'pause' | 'restart' | 'confirm' | 'mute' | 'skip';
 
 /** One snapshot of player intent, consumed once per fixed step. */
 export interface InputFrame {
@@ -223,6 +223,8 @@ export class InputManager {
   // ---------- Keyboard ----------
   private onKeyDown = (e: KeyboardEvent): void => {
     const c = e.code;
+    // Typing a name must never trigger shortcuts (R would throw the finished run away).
+    if (c !== 'Escape' && (e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
     if (c === 'Escape' || c === 'KeyP') {
       this.onMetaKey?.('pause');
       return;
@@ -233,6 +235,10 @@ export class InputManager {
     }
     if (c === 'KeyM') {
       if (!e.repeat) this.onMetaKey?.('mute');
+      return;
+    }
+    if (c === 'KeyN') {
+      if (!e.repeat) this.onMetaKey?.('skip');
       return;
     }
     if (c === 'Enter') {

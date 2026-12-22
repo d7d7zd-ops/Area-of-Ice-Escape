@@ -325,6 +325,12 @@ export class EntityWorld {
     }
   }
 
+  /** Collect every key and open the gates they belong to. */
+  takeAllKeys(): void {
+    for (const k of this.keys) k.taken = true;
+    for (const g of this.gates) if (this.keys.some((k) => k.cfg.id === g.cfg.keyId)) g.open = true;
+  }
+
   /** A checkpoint was reached: bank pickups, arm its avalanche, retire older ones. */
   commitCheckpoint(cp: CheckpointDef): void {
     for (const k of this.keys) if (k.taken) this.committedKeys.add(k.cfg.id);

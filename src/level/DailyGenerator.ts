@@ -189,6 +189,7 @@ export const mirrorLevel = (lv: LevelData, route: BotRoute): { level: LevelData;
       }
     }),
     ...(lv.guideCoins ? { guideCoins: lv.guideCoins.map(mx) } : {}),
+    ...(lv.nitroPaths ? { nitroPaths: lv.nitroPaths.map((p) => p.map(mx)) } : {}),
   };
   const mirrored: BotRoute = route.map((s): BotStep => (s.to ? { ...s, to: mx(s.to) } : { ...s }));
   return { level, route: mirrored };

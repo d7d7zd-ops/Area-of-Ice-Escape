@@ -26,6 +26,7 @@ export class Course {
   private readonly ents: EntityConfig[] = [];
   private readonly route: BotRoute = [];
   private coins: Vec2[] = [];
+  private readonly nitroPaths: Vec2[][] = [];
   private starId = 0;
 
   constructor(private readonly meta: Meta) {
@@ -53,6 +54,7 @@ export class Course {
   /** Repaint an existing lane (nitro / cracked / curse sections). Only touches `only` tiles (default Ice). */
   paint(pts: Vec2[], width: number, tile: TileType, only: TileType | null = TileType.Ice): this {
     this.b.corridor(pts, width, tile, only ?? undefined);
+    if (tile === TileType.NitroIce) this.nitroPaths.push(pts);
     return this;
   }
 
@@ -142,6 +144,7 @@ export class Course {
         checkpoints: this.cps,
         entities: this.ents,
         ...(this.coins.length ? { guideCoins: this.coins } : {}),
+        ...(this.nitroPaths.length ? { nitroPaths: this.nitroPaths } : {}),
       },
       route: this.route,
     };

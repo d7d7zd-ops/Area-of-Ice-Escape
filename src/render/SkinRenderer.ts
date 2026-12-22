@@ -202,6 +202,8 @@ export interface SkinPose {
   curl: number;
   /** Forward roll of the ball along its heading (radians); 0 = face to the viewer. */
   roll: number;
+  /** Eyes closed (story scenes; curled kitten only). */
+  asleep?: boolean;
 }
 
 /**
@@ -220,7 +222,7 @@ const drawCat = (ctx: CanvasRenderingContext2D, size: number, t: number, heading
   } else {
     const sc = 0.65 + (c - 0.5) * 0.7;
     ctx.scale(sc, sc);
-    drawCatBall(ctx, k, pose.roll, heading);
+    drawCatBall(ctx, k, pose.roll, heading, pose.asleep);
   }
   ctx.restore();
 };
@@ -332,7 +334,7 @@ const BALL_TILT = 1.2;
  * the axis across the direction of travel, so the face tips forward, disappears underneath and
  * comes back over the top. At every full turn the kitten looks straight out, right way up.
  */
-const drawCatBall = (ctx: CanvasRenderingContext2D, k: number, roll: number, heading: number): void => {
+const drawCatBall = (ctx: CanvasRenderingContext2D, k: number, roll: number, heading: number, asleep = false): void => {
   const r = 0.46 * k;
   const hx = Math.cos(heading);
   const hy = Math.sin(heading);
@@ -394,8 +396,20 @@ const drawCatBall = (ctx: CanvasRenderingContext2D, k: number, roll: number, hea
     ear(e, 0.86, 0.24 * r, 0.66 * r);
   }
   ctx.restore();
-  for (const q of BALL.eyes) patch(q, 0.34, '#FFE36E');
-  for (const q of BALL.glints) patch(q, 0.11, '#FFFFFF');
+  if (asleep) {
+    ctx.strokeStyle = '#FFE36E';
+    ctx.lineWidth = 0.09 * r;
+    ctx.lineCap = 'round';
+    for (const q of BALL.eyes) {
+      const [x, y] = turn(q);
+      ctx.beginPath();
+      ctx.arc(x * r, y * r - 0.08 * r, 0.24 * r, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+    }
+  } else {
+    for (const q of BALL.eyes) patch(q, 0.34, '#FFE36E');
+    for (const q of BALL.glints) patch(q, 0.11, '#FFFFFF');
+  }
   patch(BALL.nose, 0.06, PINK);
   ctx.restore();
 };

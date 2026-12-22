@@ -125,13 +125,15 @@ export class LevelManager implements Terrain {
     return this.route[this.routeIndex + 1] ?? null;
   }
 
-  /** Jump the route forward one checkpoint (rewarded skip). */
+  /** Jump the route forward one checkpoint (help for a stuck player). */
   skipCheckpoint(): CheckpointDef | null {
     const next = this.nextCheckpoint;
     if (!next) return null;
     this.routeIndex++;
     this.activeCheckpoint = next;
     this.deathsAtCheckpoint = 0;
+    // A key left behind in the skipped section must not lock a later gate for good.
+    this.world.takeAllKeys();
     this.world.commitCheckpoint(next);
     return next;
   }

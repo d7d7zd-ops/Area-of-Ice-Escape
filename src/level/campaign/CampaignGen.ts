@@ -30,6 +30,9 @@ export interface GeneratedLevel extends LevelDef {
   attempt: number;
 }
 
+/** Gold target: the reference bot's clean run + 20%, the same rule for every campaign level. */
+export const parFor = (botTime: number): number => Math.ceil(botTime * 1.2);
+
 const ROW_DY = 14;
 const X0 = 8;
 
@@ -434,7 +437,7 @@ export const generateLevel = (spec: GenSpec, baked?: BakedGen): GeneratedLevel =
   for (let attempt = 0; attempt < 16; attempt++) {
     const def = buildCandidate(spec, candidateSeed(spec, attempt));
     const s = solveLevel(def.data, def.route, 8, 1);
-    def.data.parTime = Math.ceil(s.best.time * 1.2);
+    def.data.parTime = parFor(s.best.time);
     let hardScale = 1;
     for (const hs of [1.2, 1.1]) {
       if (solveLevel(def.data, def.route, 8, hs).ok) {

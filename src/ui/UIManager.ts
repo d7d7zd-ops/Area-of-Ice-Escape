@@ -1,8 +1,9 @@
 import { SKINS, TRAILS, type SkinId, type TrailId } from '../config/cosmetics';
 import { sound } from '../audio/SoundEngine';
 import type { DeathCause, Game } from '../Game';
+import { SHIELD_DEATHS, SKIP_DEATHS } from '../level/Assist';
 import { solveLevel } from '../level/Bot';
-import { STORY, WORLDS, getLevel, levelLabel, nextLevelId, worldOf, type WorldDef } from '../level/campaign/worlds';
+import { STORY, WORLDS, getLevel, levelLabel, nextLevelId, parOf, worldOf, type WorldDef } from '../level/campaign/worlds';
 import type { DailyChallenge } from '../level/DailyGenerator';
 import { MEDAL_ORDER, bestMedal, ruleLabel, type Medal, type Mode, type Progress, type RunOutcome } from '../level/Progress';
 import type { LevelData } from '../level/types';
@@ -71,6 +72,8 @@ export class UIManager {
   private readonly hudLvl: HTMLElement;
   private readonly hudDeaths: HTMLElement;
   private readonly hudTime: HTMLElement;
+  private readonly hudPar: HTMLElement;
+  private readonly skipBtn: HTMLButtonElement;
   private readonly hudStars: HTMLElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly layer: HTMLElement;
@@ -93,13 +96,19 @@ export class UIManager {
     const left = h('div', 'hud-left');
     this.hudLvl = h('div', 'badge');
     this.hudDeaths = h('div', 'badge deaths');
-    this.hudTime = h('div', 'badge');
+    const timeBadge = h('div', 'badge');
+    this.hudTime = h('span');
+    this.hudPar = h('span', 'par');
+    timeBadge.append(this.hudTime, this.hudPar);
     this.hudStars = h('div', 'badge');
-    left.append(this.hudLvl, this.hudDeaths, this.hudTime, this.hudStars);
+    left.append(this.hudLvl, this.hudDeaths, timeBadge, this.hudStars);
     const right = h('div', 'hud-right');
     this.muteBtn = this.iconBtn(sound.muted ? ICONS.muted : ICONS.sound, 'Sound', () => this.toggleMute());
     right.append(this.muteBtn, this.iconBtn(ICONS.pause, 'Pause', () => this.openPause()), this.iconBtn(ICONS.restart, 'Restart (R)', () => this.restart()));
-    this.hud.append(left, right);
+    this.skipBtn = h('button', 'btn skip-btn hidden');
+    this.skipBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.skipBtn.addEventListener('click', () => this.skipSection());
+    this.hud.append(left, right, this.skipBtn);
     this.layer = h('div');
     this.root.append(this.hud, this.layer);
 
@@ -119,6 +128,8 @@ export class UIManager {
       else if (k === 'pause') this.onEscape();
       else if (k === 'restart') {
         if (this.screen === 'none' || this.screen === 'pause' || this.screen === 'results') this.restart();
+      } else if (k === 'skip') {
+        if (this.screen === 'none') this.skipSection();
       } else if (k === 'confirm') this.primary()?.click();
     };
     window.addEventListener('keydown', (e) => {
@@ -202,7 +213,7 @@ export class UIManager {
     }
     const L = getLevel(id);
     this.session = { kind: 'campaign', id, mode };
-    this.begin(L.data, mode === 'hard' ? { timeScale: L.hardScale, ghostKey: `L${id}h` } : { ghostKey: `L${id}` });
+    this.begin(L.data, mode === 'hard' ? { timeScale: L.hardScale, ghostKey: `L${id}h`, assist: true } : { ghostKey: `L${id}`, assist: true });
     const touch = this.d.game.input.mode === 'touch';
     if (mode === 'hard') this.toast(`<b>HARD MODE</b> · everything ×${L.hardScale.toFixed(1)} speed`, 2600);
     if (id === 101 && p.firstTime('controls')) {
@@ -236,7 +247,7 @@ export class UIManager {
     this.begin(L.data, { ghostKey: '__demo' });
   }
 
-  private begin(level: LevelData, opts: { timeScale?: number; ghostKey?: string }): void {
+  private begin(level: LevelData, opts: { timeScale?: number; ghostKey?: string; assist?: boolean }): void {
     const g = this.d.game;
     g.stopDemo();
     g.skin = this.d.progress.skin;
@@ -255,7 +266,38 @@ export class UIManager {
     if (!s) return;
     if (s.kind === 'campaign') this.playCampaign(s.id, s.mode);
     else if (s.kind === 'daily') this.playDaily();
-    else this.startOneLife(s.world);
+    else if (this.screen === 'results' || s.n === 1) this.startOneLife(s.world);
+    else this.confirmRestartRun(s.world, s.n - 1);
+  }
+
+  /** One Life: a stray R must not throw away the levels already cleared. */
+  private confirmRestartRun(world: number, cleared: number): void {
+    const g = this.d.game;
+    if (g.levels.state === 'dying') return; // the run is already over
+    g.pause();
+    sdk.gameplayStop();
+    const el = h('div', 'screen dim');
+    el.innerHTML = `
+      <div class="panel">
+        <div class="h1 glow">Restart run?</div>
+        <div class="sub">You have cleared ${cleared} of 15 levels. Restarting goes back to ${world}-1.</div>
+        <div class="col">
+          <button class="btn primary" data-act="keep" data-primary>Keep Going</button>
+          <button class="btn" data-act="restart">Restart Run</button>
+        </div>
+      </div>`;
+    this.bind(el, { keep: () => this.resume(), restart: () => this.startOneLife(world) });
+    this.show('pause', el);
+  }
+
+  private skipSection(): void {
+    const g = this.d.game;
+    if (!g.assist.canSkip(g.levels)) return;
+    this.skipBtn.blur();
+    if (g.paused) this.resume();
+    g.skipSection();
+    // On the last section the results screen says it.
+    if (g.levels.state !== 'cleared') this.toast('Section skipped — this run earns <b>Bronze</b>', 3000);
   }
 
   private onEscape(): void {
@@ -346,6 +388,7 @@ export class UIManager {
         <div class="col">
           <button class="btn primary" data-act="resume" data-primary>Resume</button>
           <div class="row">
+            ${g.assist.canSkip(g.levels) ? '<button class="btn" data-act="skip">Skip Section</button>' : ''}
             <button class="btn" data-act="restart">${this.session?.kind === 'onelife' ? 'Restart Run' : 'Restart Level'}</button>
             <button class="btn" data-act="levels">${this.session?.kind === 'onelife' ? 'Quit Run' : 'Levels'}</button>
           </div>
@@ -354,6 +397,7 @@ export class UIManager {
     this.bind(el, {
       resume: () => this.resume(),
       restart: () => this.restart(),
+      skip: () => this.skipSection(),
       levels: () => {
         const s = this.session;
         if (s?.kind === 'daily') this.showDaily();
@@ -377,7 +421,7 @@ export class UIManager {
   }
 
   // ================================================================ results
-  private onCleared(r: { time: number; deaths: number; starIds: number[]; newBest: boolean }): void {
+  private onCleared(r: { time: number; deaths: number; starIds: number[]; newBest: boolean; skipped: boolean }): void {
     const s = this.session;
     if (!s) return;
     sdk.gameplayStop();
@@ -401,13 +445,18 @@ export class UIManager {
       return;
     }
     const L = getLevel(s.id);
-    const out = this.d.progress.finishRun({ level: L.data, time: r.time, deaths: r.deaths, starIds: r.starIds, mode: s.mode });
+    const out = this.d.progress.finishRun({ level: L.data, time: r.time, deaths: r.deaths, starIds: r.starIds, mode: s.mode, skipped: r.skipped });
     if ((out.firstClear && s.id % 100 === 15) || out.newMedals.includes('platinum')) sdk.happytime();
     this.showResults(L.data, s.mode, r, out);
   }
 
   private onDeath(_cause: DeathCause): void {
     const s = this.session;
+    if (s?.kind === 'campaign') {
+      const n = this.d.game.levels.deathsAtCheckpoint;
+      if (n === SHIELD_DEATHS) this.toast('<b>Frost Shield!</b> It saves you from one crash or fall', 3500);
+      else if (n === SKIP_DEATHS) this.toast('Tough spot? You can <b>skip</b> this section', 3500);
+    }
     if (!s || s.kind !== 'onelife') return;
     // One Life: the run ends on the spot (after the shatter beat).
     const g = this.d.game;
@@ -415,12 +464,13 @@ export class UIManager {
     const cleared = s.n - 1;
     const time = s.time + g.levels.time;
     window.setTimeout(() => {
+      if (this.session !== s) return; // already restarted
       g.pause();
       this.showOneLifeEnd(s.world, cleared, time, false);
     }, 450);
   }
 
-  private showResults(lv: LevelData, mode: Mode, r: { time: number; deaths: number; starIds: number[] }, out: RunOutcome): void {
+  private showResults(lv: LevelData, mode: Mode, r: { time: number; deaths: number; starIds: number[]; skipped: boolean }, out: RunOutcome): void {
     const id = lv.id;
     const w = Math.floor(id / 100);
     const n = id % 100;
@@ -438,6 +488,7 @@ export class UIManager {
       ...out.unlockedTrails.map((k) => TRAILS.find((x) => x.id === k)!.name),
     ];
     const notes: string[] = [];
+    if (r.skipped) notes.push('Section skipped: Bronze only. Replay it to earn the other medals!');
     if (unlocks.length) notes.push(`Unlocked: ${unlocks.join(', ')}!`);
     if (mode === 'normal' && out.firstClear && p.isWorldMastered(w) && this.justMastered(w)) notes.push(`World ${w} complete — <b>Hard</b> and <b>One Life</b> unlocked!`);
     if (worldDone && mode === 'normal' && w < 4) notes.push(`<b>${WORLDS[w]!.name}</b> unlocked!`);
@@ -647,7 +698,7 @@ export class UIManager {
             return `<button class="card ${open ? '' : 'locked'} ${l.id === next ? 'next' : ''}" data-lv="${l.id}" ${open ? '' : 'disabled'}>
               <div class="num">${levelLabel(l.id)}</div>
               <div class="name">${esc(l.name)}</div>
-              ${open ? `${medalEl(bestMedal(rec.medals))}${starsHtml(rec.stars.length)}<div class="meta">${rec.bestTime !== null ? fmt(rec.bestTime) : 'Not cleared'}</div>` : `<div class="lock">${ICONS.lock}</div>`}
+              ${open ? `${medalEl(bestMedal(rec.medals))}${starsHtml(rec.stars.length)}<div class="meta">${rec.bestTime !== null ? fmt(rec.bestTime) : rec.cleared ? 'Cleared' : 'Not cleared'}</div><div class="goal">Gold ${fmt(parOf(l.id))}</div>` : `<div class="lock">${ICONS.lock}</div>`}
             </button>`;
           })
           .join('')}</div>`;
@@ -740,13 +791,16 @@ export class UIManager {
       this.shopTab === 'skins'
         ? SKINS.map((s) => ({ id: s.id, name: s.name, rule: s.unlock, unlocked: p.isSkinUnlocked(s.id), equipped: p.skin === s.id }))
         : TRAILS.map((t) => ({ id: t.id, name: t.name, rule: t.unlock, unlocked: p.isTrailUnlocked(t.id), equipped: p.trail === t.id }));
+    // Ad rewards only exist where a real ad can play; items already unlocked stay.
+    const adsOn = sdk.available || import.meta.env.DEV;
+    const shown = items.filter((it) => it.rule.kind !== 'ad' || it.unlocked || adsOn);
     panel.innerHTML = `
       <div class="shop-head"><button class="btn small" data-act="back">Back</button><div class="h1" style="margin:0">Skins</div><div class="badge">★ ${p.totalStars}/${TOTAL_STARS}</div></div>
       <div class="tabs">
         <button class="tab ${this.shopTab === 'skins' ? 'on' : ''}" data-tab="skins">CHARACTERS</button>
         <button class="tab ${this.shopTab === 'trails' ? 'on' : ''}" data-tab="trails">ICE TRAILS</button>
       </div>
-      <div class="shop-grid">${items
+      <div class="shop-grid">${shown
         .map(
           (it) => `<div class="item ${it.equipped ? 'equipped' : ''}">
             <canvas width="192" height="144" data-prev="${it.id}"></canvas>
@@ -858,6 +912,13 @@ export class UIManager {
       this.last.time = t;
       this.hudTime.textContent = t;
     }
+    // Gold target next to the clock; hidden where it cannot be earned.
+    const par = ses?.kind === 'onelife' || s.skipped ? '' : `${ses?.kind === 'daily' ? 'PAR' : 'GOLD'} ${fmt(s.par)}`;
+    if (this.hudPar.textContent !== par) this.hudPar.textContent = par;
+    this.hudPar.classList.toggle('missed', s.time > s.par);
+    this.skipBtn.classList.toggle('hidden', !s.canSkip);
+    const skip = this.d.game.input.mode === 'touch' ? 'Skip section' : 'Skip section (N)';
+    if (this.skipBtn.textContent !== skip) this.skipBtn.textContent = skip;
     const st = `★ ${s.stars}/${s.starsTotal}`;
     if (st !== this.last.stars) {
       this.last.stars = st;
@@ -954,10 +1015,10 @@ const drawStoryArt = (c: HTMLCanvasElement, scene: string, page: number, skin: S
   // stars
   ctx.fillStyle = 'rgba(255,255,255,0.7)';
   for (let i = 0; i < 40; i++) ctx.fillRect((i * 97) % W, (i * 53) % (H * 0.6), 2, 2);
-  const kitten = (x: number, y: number, s: number, curl = 0): void => {
+  const kitten = (x: number, y: number, s: number, curl = 0, asleep = false): void => {
     ctx.save();
     ctx.translate(x, y);
-    drawSkin(ctx, skin, s, page * 1.3 + 0.4, 0, { curl, roll: 0 });
+    drawSkin(ctx, skin, s, page * 1.3 + 0.4, 0, { curl, roll: 0, asleep });
     ctx.restore();
   };
   if (scene === 'ending') {
@@ -1001,7 +1062,7 @@ const drawStoryArt = (c: HTMLCanvasElement, scene: string, page: number, skin: S
   ctx.ellipse(floeX, H * 0.74, 120, 24, 0, 0, Math.PI * 2);
   ctx.fill();
   if (scene === 'prologue' && page === 0) {
-    kitten(floeX, H * 0.62, 56, 1);
+    kitten(floeX, H * 0.62, 56, 1, true);
     ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold 22px system-ui';
     ctx.fillText('z', floeX + 40, H * 0.46);

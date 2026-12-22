@@ -94,7 +94,7 @@ export interface LevelData {
   name: string;
   theme: 'glacier' | 'rift' | 'magma' | 'fairy' | 'rainbow';
   unlockHop: boolean; // false for L1-L5
-  parTime: number; // gold target seconds
+  parTime: number; // gold target seconds (campaign levels: overridden by the baked par)
   silverMaxDeaths: number; // default 5
   width: number;
   height: number;
@@ -103,4 +103,6 @@ export interface LevelData {
   checkpoints: CheckpointDef[];
   entities: EntityConfig[];
   guideCoins?: Vec2[];
+  /** Lanes painted with nitro ice, in travel order (which way the arrows point). */
+  nitroPaths?: Vec2[][];
 }
