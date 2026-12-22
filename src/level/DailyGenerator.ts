@@ -181,7 +181,11 @@ export const mirrorLevel = (lv: LevelData, route: BotRoute): { level: LevelData;
         case 'laser':
           return { ...e, pivot: mx(e.pivot), angularSpeed: -e.angularSpeed, initialAngle: ma(e.initialAngle ?? 0) };
         case 'gate':
+        case 'bridge':
+        case 'tide':
           return { ...e, from: mx(e.from), to: mx(e.to) };
+        case 'wind':
+          return { ...e, from: mx(e.from), to: mx(e.to), push: { x: -e.push.x, y: e.push.y } };
         case 'avalanche':
           return { ...e, startPos: mx(e.startPos), direction: { x: -e.direction.x, y: e.direction.y } };
         default:

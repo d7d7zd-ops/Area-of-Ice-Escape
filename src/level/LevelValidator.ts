@@ -71,6 +71,7 @@ export const validateLevel = (level: LevelData): ValidationIssue[] => {
 
   // ---- Entities ----
   const stars = level.entities.filter((e) => e.type === 'star');
+  const prisms = new Set(level.entities.flatMap((e) => (e.type === 'prism' ? [e.color] : [])));
   if (stars.length !== 3) err(`level must have exactly 3 stars, found ${stars.length}`);
   const starIds = new Set(stars.map((s) => (s.type === 'star' ? s.id : -1)));
   if (starIds.size !== stars.length) err('star ids are not unique');
@@ -109,8 +110,19 @@ export const validateLevel = (level: LevelData): ValidationIssue[] => {
         if (Math.abs(Math.hypot(e.direction.x, e.direction.y) - 1) > 0.01) err(`${tag} direction must be a unit vector`);
         if (!ids.has(e.triggerCheckpointId)) err(`${tag} triggers on unknown checkpoint ${e.triggerCheckpointId}`);
         break;
+      case 'wind':
+      case 'tide':
+        if (!inBounds(e.from) || !inBounds(e.to)) err(`${tag} out of bounds`);
+        if (e.telegraphTime + (e.type === 'wind' ? e.blowTime : e.activeDuration) > e.cycleTime) err(`${tag} telegraph + active exceeds cycle`);
+        break;
+      case 'bridge':
+        if (!inBounds(e.from) || !inBounds(e.to)) err(`${tag} out of bounds`);
+        if (!prisms.has(e.color)) err(`${tag} has no prism of its colour`);
+        break;
       case 'star':
       case 'key':
+      case 'lantern':
+      case 'prism':
       case 'bumper':
         if (!inBounds(e.pos)) err(`${tag} out of bounds`);
         break;
@@ -176,6 +188,10 @@ const buildNav = (level: LevelData) => {
   const floor = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((grid[y]?.[x] ?? 0) !== TileType.Void) floor[y * W + x] = 1;
   for (const e of level.entities) {
+    if (e.type === 'bridge') {
+      for (let y = Math.floor(Math.min(e.from.y, e.to.y)); y < Math.max(e.from.y, e.to.y); y++)
+        for (let x = Math.floor(Math.min(e.from.x, e.to.x)); x < Math.max(e.from.x, e.to.x); x++) if (x >= 0 && y >= 0 && x < W && y < H) floor[y * W + x] = 1;
+    }
     if (e.type !== 'raft') continue;
     const pts = e.waypoints;
     for (let i = 0; i < pts.length; i++) {

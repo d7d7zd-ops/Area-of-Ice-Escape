@@ -287,6 +287,28 @@ export class SoundEngine {
     this.tone(f * 5.4, 0.3, { type: 'sine', gain: 0.025 });
   }
 
+  /** Lantern wakes: a soft rising chime. */
+  lantern(): void {
+    [880, 1318.51, 1760].forEach((f, i) => this.tone(f, 0.35, { type: 'sine', gain: 0.07, delay: i * 0.06 }));
+  }
+
+  /** Rainbow bridge switches colour. */
+  prism(color: number): void {
+    const f = color ? 659.25 : 523.25;
+    this.tone(f, 0.16, { type: 'triangle', gain: 0.18 });
+    this.tone(f * 1.5, 0.3, { type: 'triangle', gain: 0.14, delay: 0.08 });
+  }
+
+  /** A gust starts. */
+  gust(): void {
+    this.noiseBurst(1.1, { type: 'bandpass', freq: 380, to: 900, q: 0.7, gain: 0.16 });
+  }
+
+  /** The lava tide washes over the ice. */
+  lava(): void {
+    this.noiseBurst(0.5, { type: 'lowpass', freq: 700, to: 220, gain: 0.22 });
+  }
+
   key(): void {
     this.tone(1046.5, 0.12, { type: 'square', gain: 0.06 });
     this.tone(1568, 0.2, { type: 'square', gain: 0.06, delay: 0.06 });

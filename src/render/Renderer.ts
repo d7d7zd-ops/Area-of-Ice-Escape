@@ -2,7 +2,7 @@ import { THEMES, TILE_COLORS, VISUAL_R, HITBOX_R, getDpr, type ThemePalette } fr
 import type { SkinId, TrailId } from '../config/cosmetics';
 import { Background } from './Background';
 import { shade } from './color';
-import { drawSkin, skinScale } from './SkinRenderer';
+import { drawSkin, skinScale, type Mood } from './SkinRenderer';
 import { SLAB_DEPTH, TileBaker } from './TileBaker';
 import { drawTrail, type Trail } from './TrailRenderer';
 import type { Camera } from '../engine/Camera';
@@ -49,6 +49,10 @@ export interface FrameView {
     /** Cat pose: 0 standing → 1 curled ball, and the ball's roll angle. */
     curl: number;
     roll: number;
+    /** Face the kitten makes. */
+    mood: Mood;
+    /** Falling off: 0 = just slipped, 1 = gone; null while alive. */
+    fall: number | null;
     /** Frost Shield bubble: 0 = none, 1 = full; flickers while immune after a rescue. */
     shield: number;
     /** Frost Energy 0..1, or null where the level has none. */
@@ -128,7 +132,7 @@ export class Renderer {
     this.baker.prepare(view.level, pal, s * this.dpr);
     this.baker.draw(ctx, cam.left, cam.top, this.w / s, this.h / s);
     this.drawLiveTiles(cam, view, pal);
-    this.ents.drawGround(view.world, pal);
+    this.ents.drawGround(view.world, pal, view.time, this.baker.coast);
     this.drawCoins(view);
     this.drawCheckpoints(view);
     if (view.player.visible) drawTrail(ctx, view.trail.trail, view.trail.style, view.trail.now, view.player.pos);
@@ -136,8 +140,9 @@ export class Renderer {
     this.drawParticles(particles);
     this.drawGhost(view);
     this.drawPlayer(view);
-    this.drawFx(view);
     this.ents.drawAvalanches(view.world, pal, view.time);
+    if (view.level.dark) this.drawNight(cam, view);
+    this.drawFx(view);
 
     // Screen-space UI.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -158,6 +163,54 @@ export class Renderer {
       ctx.textBaseline = 'bottom';
       ctx.fillText(`${view.debug.fps.toFixed(0)} fps  ${view.debug.text}`, 10, this.h - 8);
     }
+  }
+
+  private night: HTMLCanvasElement | null = null;
+
+  /** Darkness with soft holes around the kitten, lit lanterns, the active checkpoint and hazards. */
+  private drawNight(cam: Camera, view: FrameView): void {
+    const K = 6; // light is soft: a sixth of the resolution is plenty
+    const c = (this.night ??= document.createElement('canvas'));
+    const w = Math.ceil(this.w / K);
+    const h = Math.ceil(this.h / K);
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
+    const n = c.getContext('2d')!;
+    n.globalCompositeOperation = 'source-over';
+    n.clearRect(0, 0, w, h);
+    n.fillStyle = 'rgba(2,12,18,0.86)';
+    n.fillRect(0, 0, w, h);
+    n.globalCompositeOperation = 'destination-out';
+    const s = cam.scale / K;
+    const light = (p: Vec2, r: number, power: number): void => {
+      const x = (p.x - cam.left) * s;
+      const y = (p.y - cam.top) * s;
+      const q = r * s;
+      if (power <= 0 || x < -q || y < -q || x > w + q || y > h + q) return;
+      const g = n.createRadialGradient(x, y, 0, x, y, q);
+      g.addColorStop(0, `rgba(0,0,0,${power})`);
+      g.addColorStop(0.55, `rgba(0,0,0,${power * 0.85})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      n.fillStyle = g;
+      n.fillRect(x - q, y - q, q * 2, q * 2);
+    };
+    light(view.player.pos, 5.2, 1);
+    for (const l of view.world.lanterns) light(l.cfg.pos, 1.2 + 4.6 * l.glow, 0.35 + 0.65 * l.glow);
+    for (const cp of [view.level.spawn, ...view.level.checkpoints]) light(cp.pos, 3.4, cp.id === view.activeCheckpointId ? 1 : 0.5);
+    // Danger always glows a little: the dark hides the way, never what kills you.
+    for (const o of view.world.saws) light(o.pos, 1.5, 0.8);
+    for (const o of view.world.spikes) if (o.phase !== 'idle') light(o.cfg.pos, 1.4, 0.8);
+    for (const o of view.world.gates) if (!o.open) light({ x: (o.cfg.from.x + o.cfg.to.x) / 2, y: (o.cfg.from.y + o.cfg.to.y) / 2 }, 2.4, 0.8);
+    for (const o of view.world.lasers) {
+      light(o.cfg.pivot, 1.6, 0.8);
+      for (const e of o.ends) for (const u of [0.35, 0.7, 1]) light({ x: o.cfg.pivot.x + (e.x - o.cfg.pivot.x) * u, y: o.cfg.pivot.y + (e.y - o.cfg.pivot.y) * u }, 1.5, 0.7);
+    }
+    for (const o of view.world.stars) if (!o.taken) light(o.cfg.pos, 1.1, 0.6);
+    for (const o of view.world.keys) if (!o.taken) light(o.cfg.pos, 1.4, 0.8);
+    this.ctx.imageSmoothingEnabled = true;
+    this.ctx.drawImage(c, cam.left, cam.top, (w * K) / cam.scale, (h * K) / cam.scale);
   }
 
   /** Tiles that change every frame: cracked ice states and animated nitro / curse overlays. */
@@ -407,6 +460,17 @@ export class Renderer {
     const pl = view.player;
     if (!pl.visible) return;
     const ctx = this.ctx;
+    if (pl.fall !== null) {
+      // Tumbles away into the depths.
+      const k = pl.fall;
+      ctx.save();
+      ctx.globalAlpha = 1 - k * k;
+      ctx.translate(pl.pos.x, pl.pos.y - 0.12 + k * 0.5);
+      ctx.rotate(pl.heading);
+      drawSkin(ctx, pl.skin, VISUAL_R * skinScale(pl.skin) * (1 - 0.75 * k), view.time, pl.heading, { curl: 1, roll: pl.roll + k * 5, mood: 'scared' });
+      ctx.restore();
+      return;
+    }
     const { x, y } = pl.pos;
     const r = VISUAL_R * pl.scale;
     const lift = pl.airborne ? 0.25 : 0;
@@ -461,7 +525,7 @@ export class Renderer {
     // Lean into the drift: body faces slightly past the velocity.
     const lean = pl.heading + pl.slip * 0.6;
     ctx.rotate(lean);
-    drawSkin(ctx, pl.skin, r * skinScale(pl.skin), view.time, lean, { curl: pl.curl, roll: pl.roll });
+    drawSkin(ctx, pl.skin, r * skinScale(pl.skin), view.time, lean, { curl: pl.curl, roll: pl.roll, mood: pl.mood });
     ctx.restore();
 
     if (pl.shield > 0) {

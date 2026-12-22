@@ -1,5 +1,7 @@
 import { DEATH_HITSTOP, DEATH_RESPAWN_AT, FIXED_DT, HOP_DISTANCE, SPAWN_POP_TIME, THEMES } from './config/constants';
 import type { SkinId, TrailId } from './config/cosmetics';
+import { PRISM } from './render/EntityRenderer';
+import { skinColors, type Mood } from './render/SkinRenderer';
 import { Trail } from './render/TrailRenderer';
 import { sound } from './audio/SoundEngine';
 import { Camera } from './engine/Camera';
@@ -12,7 +14,7 @@ import { FrostEnergy, type FrostMove } from './level/FrostEnergy';
 import { Bot, type BotRoute } from './level/Bot';
 import { GhostRecorder } from './level/GhostRecorder';
 import { LevelManager } from './level/LevelManager';
-import { TileType, type LevelData } from './level/types';
+import { TileType, type LevelData, type Vec2 } from './level/types';
 import { PlayerPhysics, mouseTargetAngle, type SteerInput } from './physics/PlayerPhysics';
 import { ParticleSystem } from './render/ParticleSystem';
 import { Renderer, type FrameView, type FxItem } from './render/Renderer';
@@ -152,6 +154,7 @@ export class Game {
   private spawnAt(): void {
     this.player.reset(this.levels.activeCheckpoint);
     this.assist.clearSpots();
+    this.mood = 'calm';
     this.curl = 0;
     this.trail.cut();
     this.spawnPopT = 0;
@@ -247,6 +250,7 @@ export class Game {
       }
       lv.tick(dt, false);
       this.input.sample();
+      this.curl += -this.curl * Math.min(1, dt * 6); // stand up and stretch
       this.player.speed *= Math.exp(-4 * dt);
       this.player.prevPos = { ...this.player.pos };
       const v = this.player.velocity;
@@ -299,6 +303,15 @@ export class Game {
           this.particles.puff(ev.at.x, ev.at.y, 12, '#FF5CF0', 3);
           this.addFx('ring', ev.at.x, ev.at.y, '#FF8DF3', 0.45, undefined, 1.2);
           break;
+        case 'lantern':
+          sound.lantern();
+          this.particles.puff(ev.at.x, ev.at.y - 0.4, 10, '#E6FF96', 2);
+          break;
+        case 'prism':
+          sound.prism(ev.color);
+          this.particles.puff(ev.at.x, ev.at.y, 12, PRISM[ev.color], 3);
+          this.addFx('ring', ev.at.x, ev.at.y, PRISM[ev.color], 0.5, undefined, 1.8);
+          break;
         case 'key':
           sound.key();
           this.particles.puff(ev.at.x, ev.at.y, 12, '#FFD400', 3);
@@ -330,6 +343,7 @@ export class Game {
     }
 
     this.updateFrost(dt);
+    this.updateMood(dt);
     if (p.moving && !p.airborne) this.trail.push(p.pos, this.simTime);
     this.trail.prune(this.simTime);
     if (this.hopFlash > 0) this.hopFlash = Math.max(0, this.hopFlash - dt * 3.5);
@@ -402,6 +416,41 @@ export class Game {
       rumble = Math.max(rumble, 1 - Math.min(1, Math.max(0, d) / 9));
     }
     sound.updateRumble(rumble);
+    this.zoneSounds();
+  }
+
+  private gusting = false;
+  private flooding = false;
+  /** Announce gusts and tides close to the player. */
+  private zoneSounds(): void {
+    const { x, y } = this.player.pos;
+    const close = (c: { from: Vec2; to: Vec2 }): boolean => Math.hypot(x - (c.from.x + c.to.x) / 2, y - (c.from.y + c.to.y) / 2) < 9;
+    const w = this.levels.world;
+    const gust = w.winds.some((g) => g.power > 0 && close(g.cfg));
+    const flood = w.tides.some((t) => t.phase === 'active' && t.progress < 0.3 && close(t.cfg));
+    if (gust && !this.gusting) sound.gust();
+    if (flood && !this.flooding) sound.lava();
+    this.gusting = gust;
+    this.flooding = flood;
+  }
+
+  private mood: Mood = 'calm';
+  private moodT = 0;
+  /** The kitten squints through hard carves and panics when it is about to slide off. */
+  private updateMood(dt: number): void {
+    const p = this.player;
+    this.moodT -= dt;
+    let next: Mood = 'calm';
+    if (p.moving && !p.airborne && p.surface !== TileType.Snow) {
+      const v = p.velocity;
+      const ahead = this.levels.surfaceAt(p.pos.x + v.x * 0.16, p.pos.y + v.y * 0.16);
+      if (p.surface === TileType.Void || ahead === TileType.Void) next = 'scared';
+      else if (p.turnIntensity > 0.9 && Math.abs(p.slip) > 0.3) next = 'squint';
+    }
+    // Hold a face for a moment so it reads and never flickers.
+    if (next === this.mood || (next === 'calm' && this.moodT > 0)) return;
+    this.mood = next;
+    this.moodT = 0.3;
   }
 
   private addFx(kind: FxItem['kind'], x: number, y: number, color: string, life: number, text?: string, size?: number): void {
@@ -530,8 +579,11 @@ export class Game {
     const p = this.player;
     const pal = THEMES[lv.level.theme];
     const n = 18 + Math.floor(Math.random() * 7);
-    const shards = this.skin === 'black-cat' ? ['#1B1B26', pal.iceTop, '#FFFFFF', '#E8314A'] : ['#E9FBFF', pal.iceTop, '#FFFFFF', pal.iceSide];
-    this.particles.burstShards(p.pos.x, p.pos.y, shards, n);
+    if (cause === 'fall') this.particles.puff(p.pos.x, p.pos.y, 6, '#FFFFFF', 1.6); // tumbles down instead of shattering
+    else if (cause === 'lava') {
+      this.particles.burstShards(p.pos.x, p.pos.y, ['#FF8A2A', '#FFC24D', '#3A2A2A'], n);
+      this.particles.puff(p.pos.x, p.pos.y, 10, 'rgba(90,80,85,0.9)', 1.8);
+    } else this.particles.burstShards(p.pos.x, p.pos.y, [...skinColors(this.skin), pal.iceTop, '#FFFFFF'], n);
     lv.registerDeath();
     this.assist.onDeath(lv);
     this.frost.fail();
@@ -570,6 +622,7 @@ export class Game {
     const p = this.player;
     const lv = this.levels;
     const dying = lv.state === 'dying';
+    const falling = dying && this.lastDeathCause === 'fall';
     const a = Math.min(1, Math.max(0, alpha));
     const pos = { x: lerp(p.prevPos.x, p.pos.x, a), y: lerp(p.prevPos.y, p.pos.y, a) };
     const touch = this.input.mode === 'touch' && !this.opts.capture && !this.demo && this.input.enabled;
@@ -582,7 +635,9 @@ export class Game {
       player: {
         pos,
         heading: p.heading,
-        visible: !dying,
+        visible: !dying || falling,
+        fall: falling ? Math.min(1, this.dyingT / (DEATH_RESPAWN_AT - DEATH_HITSTOP)) : null,
+        mood: lv.state === 'cleared' ? 'happy' : this.mood,
         scale: easeOutBack(this.spawnPopT),
         hopReadiness: p.hopReadiness,
         hopUnlocked: p.hopUnlocked,

@@ -86,7 +86,44 @@ export type EntityConfig =
       speed: number;
       triggerCheckpointId: number;
       width: number;
+    }
+  | {
+      type: 'wind'; // Frozen Wilds: gusts that push the skater sideways
+      from: Vec2; // zone corners
+      to: Vec2;
+      push: Vec2; // drift while it blows, tiles/s
+      cycleTime: number;
+      blowTime: number;
+      telegraphTime: number;
+      phaseOffset?: number;
+    }
+  | {
+      type: 'tide'; // Ember Peaks: lava that washes over a stretch of track
+      from: Vec2;
+      to: Vec2;
+      cycleTime: number;
+      activeDuration: number;
+      telegraphTime: number;
+      phaseOffset?: number;
+    }
+  | {
+      type: 'lantern'; // Spirit Glade: a wisp that lights up the dark once you pass it
+      pos: Vec2;
+    }
+  | {
+      type: 'bridge'; // Rainbow Dream: solid only while its colour is switched on
+      color: PrismColor;
+      from: Vec2;
+      to: Vec2;
+    }
+  | {
+      type: 'prism'; // switches the bridge colour
+      color: PrismColor;
+      pos: Vec2;
     };
+
+/** 0 = pink, 1 = gold. Levels start on pink. */
+export type PrismColor = 0 | 1;
 
 export interface LevelData {
   id: number; // 1..15, daily challenge = 999
@@ -105,4 +142,6 @@ export interface LevelData {
   guideCoins?: Vec2[];
   /** Lanes painted with nitro ice, in travel order (which way the arrows point). */
   nitroPaths?: Vec2[][];
+  /** Night level: only the kitten and lit lanterns give light. */
+  dark?: boolean;
 }

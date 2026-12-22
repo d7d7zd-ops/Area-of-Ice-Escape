@@ -10,7 +10,7 @@ import { GhostRecorder, ghostCodec } from '../src/level/GhostRecorder';
 import { generateDaily, utcDateKey } from '../src/level/DailyGenerator';
 import { Assist, SHIELD_DEATHS, SKIP_DEATHS } from '../src/level/Assist';
 import { solveLevel } from '../src/level/Bot';
-import { WORLDS, getLevel, levelLabel, parOf } from '../src/level/campaign/worlds';
+import { GENERATED_IDS, WORLDS, getLevel, levelLabel, parOf } from '../src/level/campaign/worlds';
 import { FROST_LEVELS, FrostEnergy, gradeFor } from '../src/level/FrostEnergy';
 import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson, type Tip } from '../src/level/levels/practice';
 import { Camera } from '../src/engine/Camera';
@@ -398,7 +398,7 @@ const sim = (level: LevelData): Sim => {
     for (const m of [...ms.lessons, ...ms.tips]) if (!first.has(m)) first.set(m, l.id);
   }
   const off = [...first].filter(([m, id]) => (LESSONS[m as Lesson] ?? TIPS[m as Tip]).intro !== id);
-  check('practice: lessons come with the level that introduces the mechanic', first.size === 12 && !off.length, off.join(' '));
+  check('practice: lessons come with the level that introduces the mechanic', first.size === 16 && !off.length, off.join(' '));
 }
 
 // ---- Camera: road visible ahead, in seconds, once settled ----
@@ -470,6 +470,58 @@ const sim = (level: LevelData): Sim => {
   b.f.fail();
   check('frost: a death empties the meter but keeps banked points', b.f.energy === 0 && b.f.points === kept);
   check('frost: trial levels exist and grades are ordered', FROST_LEVELS.every((id) => getLevel(id)) && FROST_LEVELS.every((id) => gradeFor(id, 0, 30, 30) === 'C' && gradeFor(id, 6100, 30, 30) === 'S' && gradeFor(id, 6100, 90, 30) !== 'S'));
+}
+
+// ---- World mechanics ----
+{
+  const far = 30;
+  const gust: EntityConfig = { type: 'wind', from: { x: 8, y: 0 }, to: { x: far, y: 20 }, push: { x: 0, y: 2 }, cycleTime: 4, blowTime: 3, telegraphTime: 0.5 };
+  const w = sim(lane(TileType.Ice, [gust]));
+  w.run(0.4);
+  const y0 = w.p.pos.y;
+  w.run(1.6);
+  check('wind: pushes sideways on ice', w.p.pos.y - y0 > 0.8, `Δy=${(w.p.pos.y - y0).toFixed(2)}`);
+  const snow = sim(lane(TileType.Snow, [gust]));
+  snow.run(2);
+  check('wind: snow shelters', snow.p.pos.y === 10);
+
+  const tide = (phaseOffset: number): EntityConfig => ({ type: 'tide', from: { x: 12, y: 0 }, to: { x: 16, y: 20 }, cycleTime: 4, activeDuration: 2, telegraphTime: 1, phaseOffset });
+  const hot = sim(lane(TileType.Ice, [tide(0)]));
+  hot.run(3);
+  check('tide: flooded ice kills', hot.deaths[0] === 'lava', hot.deaths.join());
+  const cool = sim(lane(TileType.Ice, [tide(0.5)]));
+  cool.run(3);
+  check('tide: safe between waves', cool.deaths.length === 0);
+
+  const gapLane = lane(TileType.Ice, [
+    { type: 'prism', color: 1, pos: { x: 9, y: 10 } },
+    { type: 'bridge', color: 1, from: { x: 14, y: 8 }, to: { x: 21, y: 12 } },
+  ]);
+  for (const row of gapLane.grid) for (let x = 14; x < 21; x++) row[x] = TileType.Void;
+  const on = sim(gapLane);
+  on.run(3.6);
+  check('bridge: the matching prism makes it solid', on.deaths.length === 0 && on.p.pos.x > 21, `x=${on.p.pos.x.toFixed(1)} ${on.deaths.join()}`);
+  const off = sim({ ...gapLane, entities: gapLane.entities.filter((e) => e.type !== 'prism') });
+  off.run(3.6);
+  check('bridge: gone while its colour is off', off.deaths[0] === 'fall');
+  on.lv.respawnReset();
+  check('bridge: a respawn restores the banked colour', on.lv.world.prism === 0);
+
+  const lit = sim(lane(TileType.Ice, [{ type: 'lantern', pos: { x: 10, y: 10 } }]));
+  lit.run(2);
+  lit.lv.respawnReset();
+  const stays = lit.lv.world.lanterns[0]!.lit;
+  lit.lv.restart();
+  check('lantern: stays lit through deaths, out after a restart', stays && !lit.lv.world.lanterns[0]!.lit);
+}
+
+// ---- Generated campaign levels ----
+{
+  const gens = GENERATED_IDS.map((id) => getLevel(id).data);
+  const uses = (t: EntityConfig['type'], w: number): number => gens.filter((l) => Math.floor(l.id / 100) === w && l.entities.some((e) => e.type === t)).length;
+  check('worlds: each has its own mechanic', uses('wind', 1) >= 2 && uses('tide', 2) >= 3 && uses('lantern', 3) >= 3 && uses('bridge', 4) >= 5, [uses('wind', 1), uses('tide', 2), uses('lantern', 3), uses('bridge', 4)].join('/'));
+  const vertical = gens.filter((l) => l.height > l.width).length;
+  check('worlds: layouts vary', vertical >= 8 && vertical <= 24, `${vertical}/${gens.length} taller than wide`);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');

@@ -1,4 +1,4 @@
-/** Character skins and ice trails (procedurally drawn; unlock rules evaluated by the save system). */
+/** Character skins (ids are stored in saves, so they keep their old names) and ice trails (procedurally drawn; unlock rules evaluated by the save system). */
 
 export type SkinId = 'black-cat' | 'frost-cube' | 'penguin' | 'cyber-skater' | 'lava-core' | 'golden-crown' | 'phantom-prism';
 export type TrailId = 'ice-mist' | 'neon-cyan' | 'flame' | 'rainbow' | 'pixel-sparks';
@@ -25,12 +25,12 @@ export interface TrailDef {
 
 export const SKINS: SkinDef[] = [
   { id: 'black-cat', name: 'Midnight Cat', unlock: { kind: 'free' }, body: '#15151D', accent: '#E8314A' },
-  { id: 'frost-cube', name: 'Frost Cube', unlock: { kind: 'free' }, body: '#E9FBFF', accent: '#1E6B8C' },
-  { id: 'penguin', name: 'Penguin', unlock: { kind: 'clear', level: 105 }, body: '#1B2238', accent: '#FF9F1C' },
-  { id: 'cyber-skater', name: 'Cyber Skater', unlock: { kind: 'stars', count: 10 }, body: '#141428', accent: '#00F0FF' },
-  { id: 'lava-core', name: 'Lava Core', unlock: { kind: 'clear', level: 215 }, body: '#3A0D0D', accent: '#FF6B00' },
-  { id: 'golden-crown', name: 'Golden Crown', unlock: { kind: 'stars', count: 90 }, body: '#FFD400', accent: '#B8860B' },
-  { id: 'phantom-prism', name: 'Phantom Prism', unlock: { kind: 'ad' }, body: '#C9B6FF', accent: '#7A5CFF' },
+  { id: 'frost-cube', name: 'Scarf Cat', unlock: { kind: 'free' }, body: '#F3F8FF', accent: '#E2384D' },
+  { id: 'penguin', name: 'Penguin Cat', unlock: { kind: 'clear', level: 105 }, body: '#1B2238', accent: '#FF9F1C' },
+  { id: 'cyber-skater', name: 'Neon Cat', unlock: { kind: 'stars', count: 10 }, body: '#141428', accent: '#00F0FF' },
+  { id: 'lava-core', name: 'Ember Cat', unlock: { kind: 'clear', level: 215 }, body: '#3A0D0D', accent: '#FF6B00' },
+  { id: 'golden-crown', name: 'Crown Cat', unlock: { kind: 'stars', count: 90 }, body: '#FFD400', accent: '#B8860B' },
+  { id: 'phantom-prism', name: 'Astro Cat', unlock: { kind: 'ad' }, body: '#C9B6FF', accent: '#7A5CFF' },
 ];
 
 export const TRAILS: TrailDef[] = [

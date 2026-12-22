@@ -1,5 +1,28 @@
 import { HAZARD_EDGE, type ThemePalette } from '../config/constants';
-import { AVALANCHE_GRACE, type EntityWorld } from '../level/EntityWorld';
+import { AVALANCHE_GRACE, type EntityWorld, type TideRT, type WindRT } from '../level/EntityWorld';
+import type { PrismColor } from '../level/types';
+import { shade } from './color';
+
+/** Bridge colours: pink diamond and gold ring, so they differ in shape too. */
+export const PRISM: Record<PrismColor, string> = { 0: '#F0479A', 1: '#E8A200' };
+
+const prismSymbol = (ctx: CanvasRenderingContext2D, color: PrismColor, x: number, y: number, r: number, col: string): void => {
+  ctx.beginPath();
+  if (color === 0) {
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + r * 0.8, y);
+    ctx.lineTo(x, y + r);
+    ctx.lineTo(x - r * 0.8, y);
+    ctx.closePath();
+    ctx.fillStyle = col;
+    ctx.fill();
+  } else {
+    ctx.arc(x, y, r * 0.7, 0, Math.PI * 2);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = r * 0.45;
+    ctx.stroke();
+  }
+};
 
 /**
  * Draws all dynamic entities in world space (ctx already transformed to 1 unit = 1 tile).
@@ -9,8 +32,9 @@ export class EntityRenderer {
   constructor(private readonly ctx: CanvasRenderingContext2D) {}
 
   /** Rafts, spike bases, gates' sockets: drawn right after the tiles. */
-  drawGround(w: EntityWorld, pal: ThemePalette): void {
+  drawGround(w: EntityWorld, pal: ThemePalette, time: number, coast: Path2D): void {
     const ctx = this.ctx;
+    this.drawZones(w, pal, time, coast);
     for (const r of w.rafts) {
       const { x, y } = r.pos;
       const sx = r.cfg.size.x;
@@ -90,6 +114,141 @@ export class EntityRenderer {
         ctx.fill();
       }
     }
+  }
+
+  /** World mechanics painted on the track: lava tide, gusts, rainbow bridges. */
+  private drawZones(w: EntityWorld, pal: ThemePalette, time: number, coast: Path2D): void {
+    const ctx = this.ctx;
+    if (w.tides.length || w.winds.length) {
+      ctx.save();
+      ctx.clip(coast);
+      for (const t of w.tides) this.drawTide(t, pal, time);
+      for (const g of w.winds) this.drawWind(g, time);
+      ctx.restore();
+    }
+    for (const b of w.bridges) {
+      const { from, to, color } = b.cfg;
+      const x0 = Math.min(from.x, to.x);
+      const y0 = Math.min(from.y, to.y);
+      const bw = Math.abs(to.x - from.x);
+      const bh = Math.abs(to.y - from.y);
+      const col = PRISM[color];
+      if (b.glow < 1) {
+        // Switched off: only an outline and its symbol.
+        ctx.strokeStyle = rgbaOf(col, 0.75);
+        ctx.lineWidth = 0.08;
+        ctx.setLineDash([0.35, 0.25]);
+        rr(ctx, x0 + 0.05, y0 + 0.05, bw - 0.1, bh - 0.1, 0.3);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (b.glow > 0) {
+        ctx.globalAlpha = b.glow;
+        ctx.fillStyle = shade(col, -0.45);
+        rr(ctx, x0, y0 + 0.24, bw, bh, 0.3);
+        ctx.fill();
+        ctx.fillStyle = col;
+        rr(ctx, x0, y0, bw, bh, 0.3);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        rr(ctx, x0 + 0.14, y0 + 0.14, bw - 0.28, bh - 0.28, 0.2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 0.35 + 0.5 * b.glow;
+      const n = Math.max(1, Math.floor(Math.max(bw, bh) / 1.8));
+      for (let i = 0; i < n; i++) {
+        const u = (i + 0.5) / n;
+        prismSymbol(ctx, color, bw > bh ? x0 + bw * u : x0 + bw / 2, bw > bh ? y0 + bh / 2 : y0 + bh * u, 0.26, b.glow > 0.5 ? '#FFFFFF' : col);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawTide(t: TideRT, pal: ThemePalette, time: number): void {
+    const ctx = this.ctx;
+    const x0 = Math.min(t.cfg.from.x, t.cfg.to.x);
+    const y0 = Math.min(t.cfg.from.y, t.cfg.to.y);
+    const w = Math.abs(t.cfg.to.x - t.cfg.from.x);
+    const h = Math.abs(t.cfg.to.y - t.cfg.from.y);
+    // Scorched ice marks the reach of the tide even at rest.
+    ctx.fillStyle = 'rgba(60,30,40,0.3)';
+    ctx.fillRect(x0, y0, w, h);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, y0, w, h);
+    ctx.clip();
+    const heat = t.phase === 'telegraph' ? t.progress : t.phase === 'active' ? 1 : Math.max(0, 1 - t.progress * 2.5) * 0.6;
+    ctx.strokeStyle = `rgba(255,120,40,${0.3 + 0.7 * heat})`;
+    ctx.lineWidth = 0.05 + 0.1 * heat;
+    ctx.beginPath();
+    for (let k = -1; k < w + h; k += 1.3) {
+      ctx.moveTo(x0 + k, y0);
+      ctx.lineTo(x0 + k - 0.5, y0 + h * 0.35);
+      ctx.lineTo(x0 + k + 0.4, y0 + h * 0.6);
+      ctx.lineTo(x0 + k - 0.2, y0 + h);
+    }
+    ctx.stroke();
+    if (t.phase === 'active') {
+      const a = Math.min(1, t.progress * 8, (1 - t.progress) * 6 + 0.35);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = '#FF6A1F';
+      ctx.fillRect(x0, y0, w, h);
+      ctx.fillStyle = '#FFC24D';
+      for (let i = 0; i < 9; i++) {
+        const px = x0 + (((i * 0.618) % 1) + 0.03 * Math.sin(time * 5 + i)) * w;
+        const py = y0 + ((i * 0.377 + time * 0.25) % 1) * h;
+        ctx.beginPath();
+        ctx.ellipse(px, py, 0.34, 0.12, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+    // Shared danger colour on the border as soon as it means business.
+    if (t.phase !== 'idle') {
+      const k = t.phase === 'active' ? 1 : t.progress;
+      for (const [col, lw] of [[HAZARD_EDGE, 0.26], [pal.hazard, 0.14]] as const) {
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.35 + 0.65 * k;
+        ctx.lineWidth = lw;
+        ctx.strokeRect(x0 + 0.1, y0 - 1, w - 0.2, h + 2);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawWind(g: WindRT, time: number): void {
+    const ctx = this.ctx;
+    const { from, to, push } = g.cfg;
+    const x0 = Math.min(from.x, to.x);
+    const y0 = Math.min(from.y, to.y);
+    const w = Math.abs(to.x - from.x);
+    const h = Math.abs(to.y - from.y);
+    ctx.fillStyle = `rgba(255,255,255,${0.1 + 0.2 * g.power})`;
+    ctx.fillRect(x0, y0, w, h);
+    const a = Math.atan2(push.y, push.x);
+    // Arrows show the push direction at rest, blink as a warning, and stream while it blows.
+    const alpha = g.power > 0 ? 0.9 : g.warn > 0 ? 0.35 + 0.5 * Math.abs(Math.sin(g.warn * Math.PI * 3)) : 0.3;
+    ctx.strokeStyle = `rgba(20,70,120,${alpha})`;
+    ctx.lineWidth = 0.1;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const drift = g.power > 0 ? (time * 3) % 1.1 : 0;
+    const long = w > h ? w : h;
+    for (let i = 0.9; i < long; i += 1.8)
+      for (let k = -2.2; k <= 2.3; k += 1.1) {
+        const u = k + drift;
+        const cx = w > h ? x0 + i : x0 + w / 2 + u * c;
+        const cy = w > h ? y0 + h / 2 + u * s : y0 + i;
+        const at = (p: number, q: number): [number, number] => [cx + p * c - q * s, cy + p * s + q * c];
+        ctx.moveTo(...at(-0.12, -0.24));
+        ctx.lineTo(...at(0.14, 0));
+        ctx.lineTo(...at(-0.12, 0.24));
+      }
+    ctx.stroke();
   }
 
   /** Saws, spikes (active), lasers, bumpers, pickups, gates. */
@@ -279,6 +438,33 @@ export class EntityRenderer {
     }
 
     const bob = Math.sin(time * 3) * 0.08;
+    for (const q of w.prisms) {
+      const { x, y } = q.cfg.pos;
+      const on = w.prism === q.cfg.color;
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 0.24, 0.3, 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const yy = y - 0.14 + (on ? 0 : bob);
+      disc(ctx, x, yy, 0.46, on ? 'rgba(255,255,255,0.5)' : '#FFFFFF');
+      disc(ctx, x, yy, 0.39, on ? rgbaOf(PRISM[q.cfg.color], 0.45) : PRISM[q.cfg.color]);
+      prismSymbol(ctx, q.cfg.color, x, yy, 0.2, '#FFFFFF');
+    }
+    for (const l of w.lanterns) {
+      const { x, y } = l.cfg.pos;
+      const yy = y - 0.5 + bob;
+      const r = 0.12 + 0.1 * l.glow;
+      const g = ctx.createRadialGradient(x, yy, 0, x, yy, r * 5);
+      g.addColorStop(0, `rgba(230,255,150,${0.35 + 0.45 * l.glow})`);
+      g.addColorStop(1, 'rgba(230,255,150,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r * 5, yy - r * 5, r * 10, r * 10);
+      for (let i = 0; i < 3; i++) {
+        const a = time * 1.7 + (i * Math.PI * 2) / 3;
+        disc(ctx, x + Math.cos(a) * r * 2, yy + Math.sin(a) * r * 1.3, r * 0.45, '#F4FFC2');
+      }
+      disc(ctx, x, yy, r, '#FBFFE0');
+    }
     for (const c of w.crystals) {
       const { x, y } = c.cfg.pos;
       if (c.cooldown > 0) {

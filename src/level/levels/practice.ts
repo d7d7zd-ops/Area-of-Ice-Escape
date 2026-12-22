@@ -3,9 +3,9 @@ import { TileType, type LevelData } from '../types';
 import { Course, type LevelDef, bumper, crystalAt, laser, raft } from './course';
 
 /** Mechanics that get a practice room before the first level using them. */
-export type Lesson = 'nitro' | 'hop' | 'crystal' | 'cracked' | 'avalanche' | 'laser' | 'bumper' | 'raft' | 'curse';
+export type Lesson = 'nitro' | 'hop' | 'crystal' | 'cracked' | 'avalanche' | 'laser' | 'bumper' | 'raft' | 'curse' | 'wind' | 'tide' | 'bridge';
 /** Mechanics simple enough for a one-line tip. */
-export type Tip = 'saw' | 'key' | 'spike';
+export type Tip = 'saw' | 'key' | 'spike' | 'lantern';
 
 export interface LessonDef {
   title: string;
@@ -14,6 +14,8 @@ export interface LessonDef {
   touch?: string;
   /** Campaign level that introduces it; clearing that level means it is known. */
   intro: number;
+  /** Added later: old saves have cleared the intro level without ever meeting it. */
+  late?: boolean;
   build(c: Course): void;
 }
 
@@ -122,12 +124,46 @@ export const LESSONS: Record<Lesson, LessonDef> = {
       home(c);
     },
   },
+  wind: {
+    title: 'Gusts', intro: 109, late: true,
+    text: 'The arrows <b>blink</b>, then the wind pushes you that way. <b>Steer against it</b>.',
+    build(c) {
+      lane(c);
+      const gust = { cycleTime: 2.8, blowTime: 1.4, telegraphTime: 0.7 };
+      c.add({ type: 'wind', from: { x: 11, y: 5 }, to: { x: 19, y: 12 }, push: { x: 0, y: 1.8 }, ...gust });
+      c.add({ type: 'wind', from: { x: 22, y: 5 }, to: { x: 30, y: 12 }, push: { x: 0, y: -1.8 }, phaseOffset: 0.4, ...gust });
+      home(c);
+    },
+  },
+  tide: {
+    title: 'Lava tide', intro: 202, late: true,
+    text: 'Dark ice gets <b>flooded with lava</b> again and again. Wait on the snow and follow <b>right behind</b> the wave.',
+    build(c) {
+      lane(c);
+      c.rect(11, 6, 13, 10, TileType.Snow).go({ to: { x: 12.5, y: Y }, stop: true });
+      for (let i = 0; i < 3; i++) c.add({ type: 'tide', from: { x: 16 + i * 5.5, y: 5 }, to: { x: 19.5 + i * 5.5, y: 12 }, cycleTime: 2.8, activeDuration: 0.9, telegraphTime: 0.8, phaseOffset: -(i * 5.5) / 5.2 / 2.8 });
+      home(c);
+    },
+  },
+  bridge: {
+    title: 'Rainbow bridges', intro: 401, late: true,
+    text: 'A bridge is only there while its <b>colour</b> is on. Slide over the <b>matching gem</b> before you reach it!',
+    build(c) {
+      lane(c);
+      c.rect(20, 4, 26, 12, TileType.Void);
+      c.add({ type: 'prism', color: 1, pos: { x: 13, y: 7.3 } }, { type: 'prism', color: 0, pos: { x: 13, y: 9.7 } });
+      c.add({ type: 'bridge', color: 1, from: { x: 20, y: 6 }, to: { x: 27, y: 11 } });
+      c.via([10, 7.5], [13, 7.3, 0.5], [18, Y]);
+      home(c);
+    },
+  },
 };
 
-export const TIPS: Record<Tip, { text: string; intro: number }> = {
+export const TIPS: Record<Tip, { text: string; intro: number; late?: boolean }> = {
   saw: { text: '<b>Saws</b> follow a fixed path. Wait on the snow, then slip past', intro: 102 },
   key: { text: 'Grab the <b>key</b> first: a locked gate is deadly', intro: 104 },
   spike: { text: '<b>Spikes</b> pop up when their ring fills. Cross right after they drop', intro: 105 },
+  lantern: { text: 'It\'s dark! Pass the <b>wisps</b> to light the way: they stay lit, even after a fall', intro: 306, late: true },
 };
 
 const LESSON_ORDER = Object.keys(LESSONS) as Lesson[];

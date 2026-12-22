@@ -14,15 +14,14 @@ interface Mote {
 }
 
 /**
- * Screen-space abyss behind the ice: theme gradient + vignette, and one ambient layer with
- * camera parallax — drifting snow (Glacier), flowing aurora bands (Rift) or rising embers (Magma).
+ * The abyss below the ice, seen from above: pack ice, lava crust, forest canopy or clouds, a light
+ * grade with vignette, and drifting snow / embers / fireflies / sparkles in front.
  */
 export class Background {
   private grad: HTMLCanvasElement | null = null;
   private gradKey = '';
   private motes: Mote[] = [];
-  /** Baked far / near silhouette strips per theme+size. */
-  private layers: { key: string; far: HTMLCanvasElement; near: HTMLCanvasElement } | null = null;
+  private ground: { theme: Theme; img: HTMLCanvasElement } | null = null;
 
   constructor() {
     const rng = mulberry32(1234);
@@ -35,43 +34,67 @@ export class Background {
       this.grad = this.bakeGradient(w, h, theme);
       this.gradKey = key;
     }
-    ctx.drawImage(this.grad!, 0, 0, w, h);
-    if (theme === 'rift' || theme === 'fairy') this.aurora(ctx, w, h, cam, time, theme === 'fairy');
-    if (theme === 'rainbow') this.rainbowSky(ctx, w, h, cam, time);
-    this.silhouettes(ctx, w, h, theme, cam, time);
-    if (theme === 'glacier') this.snow(ctx, w, h, cam, time);
+    this.floor(ctx, w, h, theme, cam, time);
+    if (theme === 'glacier' || theme === 'rift') this.snow(ctx, w, h, cam, time);
     else if (theme === 'magma') this.embers(ctx, w, h, cam, time);
     else if (theme === 'fairy') this.fireflies(ctx, w, h, cam, time);
     else if (theme === 'rainbow') this.sparkles(ctx, w, h, cam, time);
   }
 
-  /** Two parallax ranges of distant scenery (icebergs / floating isles / volcanoes). */
-  private silhouettes(ctx: CanvasRenderingContext2D, w: number, h: number, theme: Theme, cam: Camera, t: number): void {
-    const key = `${theme}:${w}x${h}`;
-    if (!this.layers || this.layers.key !== key) {
-      this.layers = { key, far: bakeRange(theme, w, h, 0), near: bakeRange(theme, w, h, 1) };
-    }
-    const draw = (img: HTMLCanvasElement, par: number, yOff: number): void => {
-      const iw = img.width; // strip tiles horizontally
-      const off = wrap(-cam.x * cam.scale * par, iw);
-      const y = h - img.height + yOff - Math.max(-40, Math.min(40, cam.y * cam.scale * par * 0.15));
-      ctx.drawImage(img, off - iw, y);
-      ctx.drawImage(img, off, y);
-      if (off + iw < w) ctx.drawImage(img, off + iw, y);
-    };
-    ctx.globalAlpha = 0.7;
-    draw(this.layers.far, 0.05, 30);
-    ctx.globalAlpha = 0.9;
-    draw(this.layers.near, 0.11, 60);
+  /** The world far below, seen from straight above like the track: one repeating picture with parallax. */
+  private floor(ctx: CanvasRenderingContext2D, w: number, h: number, theme: Theme, cam: Camera, t: number): void {
+    if (this.ground?.theme !== theme) this.ground = { theme, img: bakeGround(theme) };
+    const img = this.ground.img;
+    // Scales with the zoom, so it stays "down there" on every screen.
+    const size = TILE * cam.scale;
+    const ox = wrap(-cam.x * cam.scale * DEPTH + w / 2, size) - size;
+    const oy = wrap(-cam.y * cam.scale * DEPTH + h / 2, size) - size;
+    if (theme === 'magma') ctx.globalAlpha = 0.9 + 0.1 * Math.sin(t * 1.3);
+    for (let y = oy; y < h; y += size) for (let x = ox; x < w; x += size) ctx.drawImage(img, x, y, size + 1, size + 1);
     ctx.globalAlpha = 1;
-    if (theme === 'magma') {
-      // Lava glow breathing at the horizon.
-      const a = 0.12 + 0.05 * Math.sin(t * 1.3);
-      const g = ctx.createLinearGradient(0, h * 0.75, 0, h);
-      g.addColorStop(0, 'rgba(255,90,0,0)');
-      g.addColorStop(1, `rgba(255,90,0,${a})`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, h * 0.75, w, h * 0.25);
+    this.life(ctx, w, h, theme, cam, t);
+    ctx.drawImage(this.grad!, 0, 0, w, h);
+  }
+
+  /** A few slow inhabitants of the deep: fish, lava bubbles. */
+  private life(ctx: CanvasRenderingContext2D, w: number, h: number, theme: Theme, cam: Camera, t: number): void {
+    const s = cam.scale;
+    if (theme === 'glacier' || theme === 'rift') {
+      for (let i = 0; i < 9; i++) {
+        const m = this.motes[i]!;
+        const big = i === 0;
+        const a = m.p + Math.sin(t * 0.13 + m.p) * 0.5;
+        const len = s * (big ? 3.4 : 0.55 + m.s * 0.4);
+        const W = w + len * 4;
+        const H = h + len * 4;
+        const v = big ? 0.5 : 0.9 + m.z * 0.5;
+        const x = wrap(m.x * W - cam.x * s * DEPTH + Math.cos(m.p) * t * v * s, W) - len * 2;
+        const y = wrap(m.y * H - cam.y * s * DEPTH + Math.sin(m.p) * t * v * s, H) - len * 2;
+        const wag = Math.sin(t * (big ? 1.4 : 7) + m.p) * 0.3;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(a);
+        ctx.fillStyle = 'rgba(4,14,36,0.5)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, len * 0.5, len * 0.17, 0, 0, Math.PI * 2);
+        ctx.moveTo(-len * 0.4, 0);
+        ctx.lineTo(-len * 0.72, len * (wag * 0.4 - 0.18));
+        ctx.lineTo(-len * 0.72, len * (wag * 0.4 + 0.18));
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (theme === 'magma') {
+      for (let i = 0; i < 12; i++) {
+        const m = this.motes[i]!;
+        const k = (t * 0.35 + m.p) % 1;
+        const x = wrap(m.x * w - cam.x * s * DEPTH, w);
+        const y = wrap(m.y * h - cam.y * s * DEPTH, h);
+        ctx.strokeStyle = `rgba(255,150,60,${0.35 * (1 - k)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, s * (0.05 + k * 0.4), 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
   }
 
@@ -81,13 +104,6 @@ export class Background {
     c.width = Math.max(2, Math.round(w / 4));
     c.height = Math.max(2, Math.round(h / 4));
     const ctx = c.getContext('2d')!;
-    const base = THEMES[theme].abyss;
-    const lg = ctx.createLinearGradient(0, 0, 0, c.height);
-    lg.addColorStop(0, shade(base, 0.12));
-    lg.addColorStop(0.55, base);
-    lg.addColorStop(1, shade(base, -0.45));
-    ctx.fillStyle = lg;
-    ctx.fillRect(0, 0, c.width, c.height);
     const glow =
       theme === 'magma'
         ? 'rgba(255,90,20,0.22)'
@@ -98,7 +114,7 @@ export class Background {
             : theme === 'rainbow'
               ? 'rgba(255,165,205,0.45)'
               : 'rgba(80,200,255,0.12)';
-    const rg = ctx.createRadialGradient(c.width * 0.5, theme === 'magma' ? c.height * 1.05 : c.height * 0.25, 0, c.width * 0.5, c.height * 0.5, Math.max(c.width, c.height) * 0.75);
+    const rg = ctx.createRadialGradient(c.width * 0.5, c.height * 0.3, 0, c.width * 0.5, c.height * 0.5, Math.max(c.width, c.height) * 0.75);
     rg.addColorStop(0, glow);
     rg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = rg;
@@ -127,48 +143,6 @@ export class Background {
     ctx.globalAlpha = 1;
   }
 
-  private aurora(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Camera, t: number, fairy = false): void {
-    const bands = fairy
-      ? [
-          { y: 0.2, amp: 0.06, col: 'rgba(120,255,190,', par: 0.08, speed: 0.12, width: 0.16 },
-          { y: 0.38, amp: 0.08, col: 'rgba(80,200,255,', par: 0.14, speed: -0.09, width: 0.18 },
-        ]
-      : [
-          { y: 0.22, amp: 0.07, col: 'rgba(99,245,255,', par: 0.08, speed: 0.15, width: 0.16 },
-          { y: 0.42, amp: 0.09, col: 'rgba(168,85,247,', par: 0.14, speed: -0.11, width: 0.2 },
-          { y: 0.68, amp: 0.06, col: 'rgba(255,30,142,', par: 0.2, speed: 0.08, width: 0.12 },
-        ];
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (const b of bands) {
-      const off = -cam.x * cam.scale * b.par;
-      const baseY = b.y * h - cam.y * cam.scale * b.par * 0.5;
-      const bw = b.width * h;
-      for (let layer = 0; layer < 3; layer++) {
-        ctx.beginPath();
-        for (let i = 0; i <= 24; i++) {
-          const x = (i / 24) * w;
-          const u = (x - off) / w;
-          const y = baseY + Math.sin(u * 5.5 + t * b.speed * 6 + layer) * b.amp * h + Math.sin(u * 13 - t * 0.4) * 8;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = `${b.col}${0.05 + 0.02 * Math.sin(t * 0.7 + layer)})`;
-        ctx.lineWidth = bw * (1 - layer * 0.3);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-    // Sparse stars.
-    ctx.fillStyle = '#FFFFFF';
-    for (let i = 0; i < 50; i++) {
-      const m = this.motes[i]!;
-      ctx.globalAlpha = 0.2 + 0.3 * (0.5 + 0.5 * Math.sin(t * 2 + m.p));
-      ctx.fillRect(wrap(m.x * w - cam.x * cam.scale * 0.04, w), wrap(m.y * h - cam.y * cam.scale * 0.04, h), 1.5, 1.5);
-    }
-    ctx.globalAlpha = 1;
-  }
-
   /** Spirit Glade: glowing fireflies that drift and pulse. */
   private fireflies(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Camera, t: number): void {
     ctx.save();
@@ -186,24 +160,6 @@ export class Background {
       ctx.fillStyle = g;
       ctx.fillRect(x - r * 3, y - r * 3, r * 6, r * 6);
     }
-    ctx.restore();
-  }
-
-  /** Rainbow Dream: a huge soft rainbow arc high in the sky. */
-  private rainbowSky(ctx: CanvasRenderingContext2D, w: number, h: number, cam: Camera, t: number): void {
-    const cx = w * 0.55 - cam.x * cam.scale * 0.03;
-    const cy = h * 1.05 - cam.y * cam.scale * 0.02;
-    const R = Math.max(w, h) * 0.75;
-    const cols = ['#FF6B8B', '#FFB36B', '#FFE66B', '#7DFF9B', '#6BD5FF', '#9B8BFF'];
-    ctx.save();
-    ctx.globalAlpha = 0.34 + 0.04 * Math.sin(t * 0.8);
-    ctx.lineWidth = R * 0.035;
-    cols.forEach((c, i) => {
-      ctx.strokeStyle = c;
-      ctx.beginPath();
-      ctx.arc(cx, cy, R - i * R * 0.035, Math.PI * 1.05, Math.PI * 1.95);
-      ctx.stroke();
-    });
     ctx.restore();
   }
 
@@ -252,215 +208,208 @@ export class Background {
 
 const wrap = (v: number, m: number): number => ((v % m) + m) % m;
 
-/**
- * Bake one horizontally-tiling strip of scenery (width = 2 × screen so it repeats rarely).
- * depth 0 = far (dim, small), 1 = nearer (darker, larger).
- */
-const bakeRange = (theme: Theme, w: number, h: number, depth: 0 | 1): HTMLCanvasElement => {
-  const W = Math.max(512, Math.round(w)) * 2;
-  const H = Math.round(h * (depth ? 0.42 : 0.5));
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const ctx = c.getContext('2d')!;
-  const rng = mulberry32(theme.length * 977 + depth * 131 + 7);
-  const base = THEMES[theme].abyss;
-  // Kept close to the sky colour so the playfield always stays the brightest thing on screen.
-  const body = depth ? shade(base, -0.35) : shade(base, 0.1);
-  const edge =
-    theme === 'magma'
-      ? 'rgba(255,120,40,0.22)'
-      : theme === 'rift'
-        ? 'rgba(160,120,255,0.2)'
-        : theme === 'fairy'
-          ? 'rgba(140,255,200,0.2)'
-          : theme === 'rainbow'
-            ? 'rgba(255,210,240,0.3)'
-            : 'rgba(170,220,255,0.14)';
+/** Side of the repeating ground picture, in tiles; its resolution; and how far below it seems. */
+const TILE = 26;
+const PX = 1024;
+const DEPTH = 0.45;
 
-  if (theme === 'glacier') {
-    // Jagged ice peaks with snow caps.
-    const n = depth ? 7 : 11;
-    for (let i = 0; i < n; i++) {
-      const cx = ((i + rng() * 0.6) / n) * W;
-      const pw = (depth ? 0.22 : 0.15) * W * (0.6 + rng() * 0.6) * 0.5;
-      const ph = H * (0.45 + rng() * 0.5);
-      const peakX = cx + (rng() - 0.5) * pw * 0.4;
-      // tile horizontally: draw at cx and cx±W
-      for (const sh of [-W, 0, W]) {
-        ctx.fillStyle = body;
-        ctx.beginPath();
-        ctx.moveTo(cx - pw + sh, H);
-        ctx.lineTo(cx - pw * 0.45 + sh, H - ph * 0.55);
-        ctx.lineTo(peakX - pw * 0.12 + sh, H - ph * 0.92);
-        ctx.lineTo(peakX + sh, H - ph);
-        ctx.lineTo(peakX + pw * 0.2 + sh, H - ph * 0.8);
-        ctx.lineTo(cx + pw * 0.55 + sh, H - ph * 0.45);
-        ctx.lineTo(cx + pw + sh, H);
-        ctx.closePath();
-        ctx.fill();
-        // lit face
-        ctx.fillStyle = edge;
-        ctx.beginPath();
-        ctx.moveTo(peakX + sh, H - ph);
-        ctx.lineTo(peakX + pw * 0.2 + sh, H - ph * 0.8);
-        ctx.lineTo(cx + pw * 0.55 + sh, H - ph * 0.45);
-        ctx.lineTo(peakX + pw * 0.05 + sh, H - ph * 0.55);
-        ctx.closePath();
-        ctx.fill();
-        // snow cap
-        ctx.fillStyle = depth ? 'rgba(220,240,255,0.16)' : 'rgba(220,240,255,0.1)';
-        ctx.beginPath();
-        ctx.moveTo(peakX - pw * 0.12 + sh, H - ph * 0.92);
-        ctx.lineTo(peakX + sh, H - ph);
-        ctx.lineTo(peakX + pw * 0.2 + sh, H - ph * 0.8);
-        ctx.lineTo(peakX + pw * 0.05 + sh, H - ph * 0.78);
-        ctx.lineTo(peakX - pw * 0.05 + sh, H - ph * 0.85);
-        ctx.closePath();
-        ctx.fill();
+/** Convex cell of `sites[i]` among its neighbours on a wrapping square. */
+const voronoi = (sites: [number, number][], i: number): [number, number][] => {
+  const [sx, sy] = sites[i]!;
+  let poly: [number, number][] = [[sx - PX, sy - PX], [sx + PX, sy - PX], [sx + PX, sy + PX], [sx - PX, sy + PX]];
+  sites.forEach(([qx, qy], j) => {
+    for (const ox of [-PX, 0, PX])
+      for (const oy of [-PX, 0, PX]) {
+        if (j === i && !ox && !oy) continue;
+        const nx = qx + ox - sx;
+        const ny = qy + oy - sy;
+        const lim = (nx * nx + ny * ny) / 2;
+        const side = (p: [number, number]): number => (p[0] - sx) * nx + (p[1] - sy) * ny - lim;
+        const out: [number, number][] = [];
+        poly.forEach((a, k) => {
+          const b = poly[(k + 1) % poly.length]!;
+          const da = side(a);
+          const db = side(b);
+          if (da <= 0) out.push(a);
+          if (da * db < 0) out.push([a[0] + ((b[0] - a[0]) * da) / (da - db), a[1] + ((b[1] - a[1]) * da) / (da - db)]);
+        });
+        poly = out;
       }
+  });
+  return poly;
+};
+
+/** Bake the top-down ground of a world. Everything is drawn wrapped, so the picture tiles. */
+const bakeGround = (theme: Theme): HTMLCanvasElement => {
+  const c = document.createElement('canvas');
+  c.width = c.height = PX;
+  const ctx = c.getContext('2d')!;
+  const rng = mulberry32(theme.length * 977 + 7);
+  const base = THEMES[theme].abyss;
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, PX, PX);
+  /** Run a drawing at every wrapped copy that may touch the picture. */
+  const wrapped = (draw: () => void): void => {
+    for (const ox of [-PX, 0, PX])
+      for (const oy of [-PX, 0, PX]) {
+        ctx.save();
+        ctx.translate(ox, oy);
+        draw();
+        ctx.restore();
+      }
+  };
+  /** Jittered grid of points: even cover without a visible raster. */
+  const scatter = (n: number, jitter: number): [number, number][] =>
+    Array.from({ length: n * n }, (_, i) => [((i % n) + 0.5 + (rng() - 0.5) * jitter) * (PX / n), (Math.floor(i / n) + 0.5 + (rng() - 0.5) * jitter) * (PX / n)]);
+  const blob = (x: number, y: number, r: number, col: string): void => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  /** Rounded polygon: the cell shrunk toward its site. */
+  const plate = (poly: [number, number][], [sx, sy]: [number, number], k: number): void => {
+    const q = poly.map(([x, y]): [number, number] => [sx + (x - sx) * k, sy + (y - sy) * k]);
+    ctx.beginPath();
+    q.forEach((a, i) => {
+      const b = q[(i + 1) % q.length]!;
+      const mx = (a[0] + b[0]) / 2;
+      const my = (a[1] + b[1]) / 2;
+      if (i) ctx.quadraticCurveTo(a[0], a[1], mx, my);
+      else ctx.moveTo(mx, my);
+    });
+    const a = q[0]!;
+    const b = q[1]!;
+    ctx.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+    ctx.closePath();
+  };
+
+  if (theme === 'magma') {
+    // Cooled crust drifting on rivers of lava.
+    ctx.fillStyle = '#8A2A0C';
+    ctx.fillRect(0, 0, PX, PX);
+    for (const [x, y] of scatter(6, 1)) {
+      const r = 60 + rng() * 70;
+      wrapped(() => {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, 'rgba(255,140,40,0.55)');
+        g.addColorStop(1, 'rgba(255,110,20,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      });
     }
+    const sites = scatter(7, 0.9);
+    sites.forEach((s, i) => {
+      const poly = voronoi(sites, i);
+      const k = 0.86 + rng() * 0.1;
+      const tone = rng() * 0.12;
+      wrapped(() => {
+        plate(poly, s, k);
+        ctx.fillStyle = '#3A120C';
+        ctx.fill();
+        plate(poly, s, k - 0.06);
+        ctx.fillStyle = shade(base, tone);
+        ctx.fill();
+      });
+    });
   } else if (theme === 'fairy') {
-    // Giant glowing mushrooms and round spirit trees.
-    const n = depth ? 6 : 10;
-    for (let i = 0; i < n; i++) {
-      const cx = ((i + rng() * 0.7) / n) * W;
-      const sz = H * (depth ? 0.5 : 0.35) * (0.6 + rng() * 0.6);
-      const mush = rng() < 0.55;
-      for (const sh of [-W, 0, W]) {
-        const x = cx + sh;
-        ctx.fillStyle = body;
-        if (mush) {
-          ctx.fillRect(x - sz * 0.08, H - sz * 0.75, sz * 0.16, sz * 0.75);
+    // Tree crowns from above, with dark pools and glowing caps between them.
+    for (const [x, y] of scatter(3, 0.9)) {
+      const r = 70 + rng() * 50;
+      wrapped(() => {
+        blob(x, y, r, '#0A3A44');
+        blob(x - r * 0.1, y - r * 0.1, r * 0.8, '#0D4850');
+      });
+      for (let i = 0; i < 3; i++) {
+        const a = rng() * 6.3;
+        const lx = x + Math.cos(a) * r * 0.5;
+        const ly = y + Math.sin(a) * r * 0.5;
+        wrapped(() => {
+          ctx.fillStyle = '#1D6B52';
           ctx.beginPath();
-          ctx.ellipse(x, H - sz * 0.75, sz * 0.42, sz * 0.24, 0, Math.PI, 0);
+          ctx.moveTo(lx, ly);
+          ctx.arc(lx, ly, 15, a, a + 5.7);
           ctx.fill();
-          ctx.fillStyle = depth ? 'rgba(130,255,200,0.3)' : 'rgba(130,255,200,0.18)';
-          for (let k = 0; k < 4; k++) {
-            ctx.beginPath();
-            ctx.arc(x + (rng() - 0.5) * sz * 0.6, H - sz * 0.75 - rng() * sz * 0.15, sz * 0.03, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        } else {
-          ctx.fillRect(x - sz * 0.05, H - sz * 0.6, sz * 0.1, sz * 0.6);
-          ctx.beginPath();
-          for (const [ox, oy, r] of [[0, 0.75, 0.32], [-0.22, 0.6, 0.22], [0.22, 0.6, 0.22]] as const) {
-            ctx.moveTo(x + ox * sz + r * sz, H - oy * sz);
-            ctx.arc(x + ox * sz, H - oy * sz, r * sz, 0, Math.PI * 2);
-          }
-          ctx.fill();
-        }
+        });
       }
     }
-    ctx.fillStyle = body;
-    ctx.fillRect(0, H - H * 0.06, W, H * 0.06);
+    for (const [x, y] of scatter(8, 0.8)) {
+      if (rng() < 0.32) continue;
+      const r = 42 + rng() * 34;
+      const leaf = 7 + Math.floor(rng() * 3);
+      const rot = rng() * 6.3;
+      const leafy = shade('#12463A', (rng() - 0.6) * 0.3);
+      wrapped(() => {
+        for (const [d, m, col] of [[0, 1, shade(base, -0.45)], [-6, 0.92, leafy], [-11, 0.55, shade(leafy, 0.09)]] as const) {
+          for (let i = 0; i < leaf; i++) {
+            const a = rot + (i / leaf) * Math.PI * 2;
+            blob(x + d + Math.cos(a) * r * 0.55 * m, y + d + Math.sin(a) * r * 0.55 * m, r * 0.5 * m, col);
+          }
+          blob(x + d, y + d, r * 0.6 * m, col);
+        }
+      });
+    }
+    for (const [x, y] of scatter(4, 1)) {
+      const r = 10 + rng() * 9;
+      const col = rng() < 0.5 ? '95,214,190' : '150,130,235';
+      wrapped(() => {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
+        g.addColorStop(0, `rgba(${col},0.35)`);
+        g.addColorStop(1, `rgba(${col},0)`);
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r * 4, y - r * 4, r * 8, r * 8);
+        blob(x, y, r, `rgba(${col},0.5)`);
+        blob(x - r * 0.35, y - r * 0.2, r * 0.2, 'rgba(255,255,255,0.4)');
+        blob(x + r * 0.3, y + r * 0.3, r * 0.16, 'rgba(255,255,255,0.4)');
+      });
+    }
   } else if (theme === 'rainbow') {
-    // Puffy pastel cloud banks.
-    const n = depth ? 6 : 9;
-    for (let i = 0; i < n; i++) {
-      const cx = ((i + rng() * 0.6) / n) * W;
-      const sz = H * (depth ? 0.32 : 0.22) * (0.7 + rng() * 0.6);
-      const cy = H - sz * (0.3 + rng() * 0.5);
-      for (const sh of [-W, 0, W]) {
-        const x = cx + sh;
-        ctx.fillStyle = depth ? '#8266BE' : '#B08AD4';
-        ctx.beginPath();
-        const puff = (px: number, py: number, r: number): void => {
-          ctx.moveTo(px + r, py);
-          ctx.arc(px, py, r, 0, Math.PI * 2);
-        };
-        puff(x, cy, sz * 0.5);
-        puff(x - sz * 0.55, cy + sz * 0.15, sz * 0.36);
-        puff(x + sz * 0.55, cy + sz * 0.12, sz * 0.4);
-        ctx.rect(x - sz * 0.9, cy + sz * 0.15, sz * 1.8, H);
-        ctx.fill();
-        // sunlit rims
-        ctx.fillStyle = depth ? 'rgba(255,190,230,0.22)' : 'rgba(255,210,240,0.18)';
-        ctx.beginPath();
-        ctx.moveTo(x - sz * 0.2 + sz * 0.22, cy - sz * 0.25);
-        ctx.arc(x - sz * 0.2, cy - sz * 0.25, sz * 0.22, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  } else if (theme === 'rift') {
-    // Floating rock isles with glowing crystals.
-    const n = depth ? 5 : 8;
-    for (let i = 0; i < n; i++) {
-      const cx = ((i + rng()) / n) * W;
-      const iw = W * (depth ? 0.07 : 0.045) * (0.7 + rng() * 0.6);
-      const cy = H * (0.25 + rng() * 0.5);
-      for (const sh of [-W, 0, W]) {
-        const x = cx + sh;
-        ctx.fillStyle = body;
-        ctx.beginPath();
-        ctx.moveTo(x - iw, cy);
-        ctx.quadraticCurveTo(x, cy - iw * 0.35, x + iw, cy);
-        ctx.lineTo(x + iw * 0.35, cy + iw * 0.6);
-        ctx.lineTo(x + iw * 0.05, cy + iw * 1.25);
-        ctx.lineTo(x - iw * 0.3, cy + iw * 0.55);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = edge;
-        ctx.fillRect(x - iw, cy - 1, iw * 2, 2);
-        // crystals
-        ctx.fillStyle = depth ? 'rgba(99,245,255,0.32)' : 'rgba(99,245,255,0.2)';
-        for (let k = 0; k < 3; k++) {
-          const kx = x + (rng() - 0.5) * iw * 1.2;
-          const kh = iw * (0.25 + rng() * 0.35);
-          ctx.beginPath();
-          ctx.moveTo(kx - kh * 0.18, cy - iw * 0.12);
-          ctx.lineTo(kx, cy - iw * 0.12 - kh);
-          ctx.lineTo(kx + kh * 0.18, cy - iw * 0.12);
-          ctx.closePath();
-          ctx.fill();
-        }
+    // A sea of dusk clouds.
+    for (const [layer, col, hi] of [[0, '#5A48A8', '#6350B2'], [1, '#6B55B8', '#7B63C6'], [2, '#8A6CC8', '#A07BD0']] as const) {
+      for (const [x, y] of scatter(5, 1)) {
+        if (rng() < 0.25 + layer * 0.15) continue;
+        const r = 40 + rng() * 34;
+        const puffs = Array.from({ length: 6 }, (_, i): [number, number, number] => [x + (i - 2.5) * r * 0.62, y + (rng() - 0.5) * r * 0.7, r * (0.55 + rng() * 0.4) * (1 - Math.abs(i - 2.5) * 0.14)]);
+        wrapped(() => {
+          for (const [a, b, q] of puffs) blob(a + 10, b + 16, q, 'rgba(30,18,80,0.12)');
+          for (const [a, b, q] of puffs) blob(a, b, q, col);
+          for (const [a, b, q] of puffs) blob(a - q * 0.12, b - q * 0.16, q * 0.72, hi);
+        });
       }
     }
   } else {
-    // Volcanic ridges, one smoking cone with a glowing crater.
-    const step = W / 24;
-    ctx.fillStyle = body;
-    ctx.beginPath();
-    ctx.moveTo(0, H);
-    const heights: number[] = [];
-    for (let i = 0; i <= 24; i++) heights.push(H * (0.35 + rng() * (depth ? 0.25 : 0.35)));
-    heights[24] = heights[0]!;
-    heights.forEach((v, i) => ctx.lineTo(i * step, H - v));
-    ctx.lineTo(W, H);
-    ctx.closePath();
-    ctx.fill();
-    // ridge glow
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    heights.forEach((v, i) => (i ? ctx.lineTo(i * step, H - v) : ctx.moveTo(0, H - v)));
-    ctx.stroke();
-    if (!depth) {
-      const vx = W * (0.3 + rng() * 0.4);
-      const vh = H * 0.95;
-      ctx.fillStyle = body;
-      ctx.beginPath();
-      ctx.moveTo(vx - W * 0.12, H);
-      ctx.lineTo(vx - W * 0.02, H - vh);
-      ctx.lineTo(vx + W * 0.02, H - vh);
-      ctx.lineTo(vx + W * 0.12, H);
-      ctx.closePath();
-      ctx.fill();
-      // Keep the whole glow inside the strip, or its top is cut off flat.
-      const gr = Math.min(W * 0.05, H - vh);
-      const g = ctx.createRadialGradient(vx, H - vh, 0, vx, H - vh, gr);
-      g.addColorStop(0, 'rgba(255,170,60,0.9)');
-      g.addColorStop(1, 'rgba(255,80,0,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(vx - gr, H - vh - gr, gr * 2, gr * 2);
-      // lava streak
-      ctx.strokeStyle = 'rgba(255,110,20,0.55)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(vx + W * 0.005, H - vh);
-      ctx.quadraticCurveTo(vx + W * 0.03, H - vh * 0.5, vx + W * 0.06, H);
-      ctx.stroke();
+    // Pack ice on a deep sea.
+    for (const [x, y] of scatter(5, 1)) {
+      const r = 80 + rng() * 80;
+      wrapped(() => {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, theme === 'rift' ? 'rgba(110,70,220,0.22)' : 'rgba(40,120,190,0.24)');
+        g.addColorStop(1, 'rgba(40,120,190,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      });
     }
+    const sites = scatter(9, 0.95);
+    sites.forEach((s, i) => {
+      if (rng() < 0.45) return;
+      const poly = voronoi(sites, i);
+      const k = 0.5 + rng() * 0.38;
+      const ice = shade(theme === 'rift' ? '#33246B' : '#1B4570', (rng() - 0.6) * 0.25);
+      wrapped(() => {
+        ctx.save();
+        ctx.translate(5, 9);
+        plate(poly, s, k);
+        ctx.fillStyle = shade(base, -0.4);
+        ctx.fill();
+        ctx.restore();
+        plate(poly, s, k);
+        ctx.fillStyle = shade(ice, 0.16);
+        ctx.fill();
+        plate(poly, s, k * 0.93);
+        ctx.fillStyle = ice;
+        ctx.fill();
+      });
+    });
   }
   return c;
 };

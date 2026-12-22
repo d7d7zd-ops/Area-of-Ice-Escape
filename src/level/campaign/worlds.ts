@@ -10,7 +10,7 @@ import { world4Hand } from '../levels/world4';
 import type { LevelDef } from '../levels/course';
 import type { LevelData } from '../types';
 import { BAKED } from './baked';
-import { generateLevel, parFor, type GenSpec, type Mech } from './CampaignGen';
+import { generateLevel, parFor, type GenSpec, type Layout, type Mech } from './CampaignGen';
 
 /** Story: a little black kitten drifts far from home and slides through four worlds to get back. */
 export const STORY = {
@@ -53,7 +53,9 @@ interface GenEntry {
   kind: 'gen';
   name: string;
   d: number;
+  layout: Layout;
   mechs: Mech[];
+  dark?: boolean;
   rows?: number;
   hop?: boolean;
   avalanche?: boolean;
@@ -64,8 +66,8 @@ const hand = (i: number | LevelDef, name?: string): HandEntry => {
   const def = typeof i === 'number' ? [...chapter1Defs, ...chapter2Defs, ...chapter3Defs][i - 1]! : i;
   return { kind: 'hand', name: name ?? def.data.name, def };
 };
-const gen = (name: string, d: number, mechs: Mech[], extra: Partial<GenEntry> = {}): GenEntry => ({ kind: 'gen', name, d, mechs, ...extra });
-const ALL: Mech[] = ['saws', 'sweepers', 'spikes', 'apex', 'gaps', 'air', 'cracked', 'laser', 'nitro', 'curse', 'raft'];
+const gen = (name: string, d: number, layout: Layout, mechs: Mech[], extra: Partial<GenEntry> = {}): GenEntry => ({ kind: 'gen', name, d, layout, mechs, ...extra });
+
 
 const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
   {
@@ -79,12 +81,12 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
       hand(world1Hand.frostbiteBends()),
       hand(5),
       hand(6),
-      gen('Blizzard Gaps', 0.3, ['gaps', 'saws', 'sweepers', 'apex']),
+      gen('Blizzard Gaps', 0.3, 'stairs', ['wind', 'gaps', 'saws', 'fork']),
       hand(7),
-      gen('Cracking Pond', 0.35, ['cracked', 'spikes', 'air', 'saws']),
+      gen('Cracking Pond', 0.35, 'spiral', ['cracked', 'ring', 'air', 'spikes']),
       hand(8),
       hand(world1Hand.auroraLeap()),
-      gen('Whiteout Run', 0.45, ['saws', 'cracked', 'air', 'nitro', 'sweepers', 'gaps']),
+      gen('Whiteout Run', 0.45, 'switchback', ['wind', 'vault', 'nitro', 'cracked', 'gaps', 'sweepers']),
       hand(world1Hand.frostKingsGate()),
     ],
   },
@@ -92,19 +94,19 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
     meta: { id: 2, name: 'Ember Peaks', tagline: 'Ice over lava — keep rolling', intro: 'Ember Peaks. The ice floats on rivers of lava. Blue ice is fast… very fast.', theme: 'magma', accent: '#FF8A3D' },
     entries: [
       hand(11),
-      gen('Lava Run', 0.35, ['nitro', 'saws', 'sweepers', 'apex']),
+      gen('Lava Run', 0.35, 'stairs', ['tide', 'nitro', 'apex', 'saws']),
       hand(world2Hand.cinderSteps()),
       hand(12),
-      gen('Magma Pulse', 0.45, ['spikes', 'apex', 'nitro', 'sweepers']),
+      gen('Magma Pulse', 0.45, 'tower', ['tide', 'fork', 'spikes', 'sweepers']),
       hand(13),
       hand(world2Hand.beamForge()),
-      gen('Molten Bridges', 0.55, ['laser', 'gaps', 'cracked', 'air']),
+      gen('Molten Bridges', 0.55, 'switchback', ['ring', 'gaps', 'cracked', 'laser', 'pinball']),
       hand(14),
-      gen('Ash Slide', 0.5, ['nitro', 'gaps', 'cracked'], { avalanche: true }),
+      gen('Ash Slide', 0.5, 'stairs', ['nitro', 'pinball', 'gaps', 'cracked'], { avalanche: true }),
       hand(world2Hand.eruption()),
-      gen('Furnace Maze', 0.6, ['laser', 'saws', 'air', 'sweepers']),
-      gen('Obsidian Rush', 0.65, ['nitro', 'laser', 'apex', 'gaps', 'spikes']),
-      gen('Pyroclast', 0.65, ['nitro', 'air', 'cracked', 'spikes'], { avalanche: true }),
+      gen('Furnace Maze', 0.6, 'spiral', ['vault', 'tide', 'ring', 'laser', 'air']),
+      gen('Obsidian Rush', 0.65, 'switchback', ['pinball', 'tide', 'nitro', 'fork', 'laser']),
+      gen('Pyroclast', 0.65, 'tower', ['nitro', 'air', 'cracked', 'spikes'], { avalanche: true }),
       hand(world2Hand.heartOfTheVolcano()),
     ],
   },
@@ -112,38 +114,38 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
     meta: { id: 3, name: 'Spirit Glade', tagline: 'Rafts, wisps and topsy-turvy ice', intro: 'The Spirit Glade. Ride the floating rafts — and beware purple ice: it flips your steering!', theme: 'fairy', accent: '#7CF2C9' },
     entries: [
       hand(9),
-      gen('Lily Pads', 0.45, ['raft', 'gaps']),
+      gen('Lily Pads', 0.45, 'stairs', ['raft', 'ring', 'gaps']),
       hand(world3Hand.fireflyFerry()),
       hand(10),
-      gen('Wisp Mirror', 0.45, ['curse', 'nitro']),
-      gen('Topsy Grove', 0.5, ['curse', 'apex', 'cracked']),
+      gen('Wisp Mirror', 0.45, 'tower', ['curse', 'fork', 'nitro']),
+      gen('Topsy Grove', 0.5, 'switchback', ['apex', 'cracked', 'fork', 'curse'], { dark: true }),
       hand(world3Hand.moonlitFerry()),
-      gen('Spirit Beams', 0.6, ['laser', 'curse', 'gaps']),
-      gen('Hollow Roots', 0.6, ['cracked', 'air', 'raft']),
-      gen('Mushroom Ring', 0.65, ['saws', 'sweepers', 'curse']),
+      gen('Spirit Beams', 0.6, 'spiral', ['ring', 'laser', 'curse', 'gaps'], { dark: true }),
+      gen('Hollow Roots', 0.6, 'tower', ['vault', 'cracked', 'raft', 'air'], { dark: true }),
+      gen('Mushroom Ring', 0.65, 'spiral', ['ring', 'curse', 'pinball', 'sweepers']),
       hand(world3Hand.glowcapGauntlet()),
-      gen('Spirit Stampede', 0.6, ['curse', 'nitro', 'gaps'], { avalanche: true }),
-      gen('Elder Tree', 0.7, ['raft', 'curse', 'laser', 'air']),
-      gen('Starlit Crossing', 0.72, ALL),
+      gen('Spirit Stampede', 0.6, 'switchback', ['curse', 'nitro', 'gaps'], { avalanche: true }),
+      gen('Elder Tree', 0.7, 'stairs', ['raft', 'vault', 'curse', 'laser', 'air'], { dark: true }),
+      gen('Starlit Crossing', 0.72, 'snake', ['fork', 'raft', 'ring', 'curse', 'pinball', 'nitro', 'vault'], { dark: true }),
       hand(world3Hand.queenOfWisps()),
     ],
   },
   {
     meta: { id: 4, name: 'Rainbow Dream', tagline: 'Home is just past the rainbow', intro: 'The Rainbow Dream. Home is so close now… one last stretch of candy-colored ice!', theme: 'rainbow', accent: '#FF9BD2' },
     entries: [
-      gen('Candy Clouds', 0.55, ['nitro', 'gaps']),
-      gen('Sugar Rush', 0.6, ['saws', 'nitro', 'air']),
+      gen('Candy Clouds', 0.55, 'stairs', ['bridge', 'nitro', 'gaps']),
+      gen('Sugar Rush', 0.6, 'switchback', ['pinball', 'bridge', 'saws', 'air', 'nitro']),
       hand(world4Hand.prismPath()),
-      gen('Bubble Ferry', 0.64, ['raft', 'curse']),
-      gen('Lollipop Lane', 0.66, ['spikes', 'sweepers', 'gaps']),
-      gen('Cotton Avalanche', 0.65, ['nitro', 'cracked', 'air'], { avalanche: true }),
+      gen('Bubble Ferry', 0.64, 'snake', ['raft', 'bridge', 'curse']),
+      gen('Lollipop Lane', 0.66, 'tower', ['fork', 'spikes', 'bridge', 'sweepers', 'gaps']),
+      gen('Cotton Avalanche', 0.65, 'spiral', ['nitro', 'pinball', 'cracked', 'air'], { avalanche: true }),
       hand(world4Hand.mirrorMaze()),
-      gen('Gumdrop Drops', 0.72, ['air', 'gaps', 'cracked', 'spikes']),
-      gen('Stardust Ferry', 0.75, ['raft', 'laser', 'air']),
-      gen('Dream Pulse', 0.78, ['spikes', 'apex', 'curse']),
+      gen('Gumdrop Drops', 0.72, 'stairs', ['air', 'bridge', 'gaps', 'cracked', 'spikes']),
+      gen('Stardust Ferry', 0.75, 'tower', ['raft', 'vault', 'laser', 'air']),
+      gen('Dream Pulse', 0.78, 'switchback', ['bridge', 'spikes', 'apex', 'curse']),
       hand(world4Hand.sherbetSlide()),
-      gen('Kaleidoscope', 0.82, ALL),
-      gen('Lullaby Loop', 0.86, ['raft', 'curse', 'saws', 'laser']),
+      gen('Kaleidoscope', 0.82, 'spiral', ['bridge', 'wind', 'tide', 'ring', 'pinball', 'fork']),
+      gen('Lullaby Loop', 0.86, 'spiral', ['ring', 'bridge', 'raft', 'curse', 'laser']),
       hand(15, "Rainbow's Edge"),
       hand(world4Hand.homeSweetHome()),
     ],
@@ -160,6 +162,12 @@ export const WORLDS: WorldDef[] = RAW.map(({ meta, entries }) => ({
     return { id, name: e.name, hop };
   }),
 }));
+
+/** Levels whose layout comes from the generator. */
+export const GENERATED_IDS: readonly number[] = [...ENTRY].filter(([, v]) => v.e.kind === 'gen').map(([id]) => id);
+
+/** Storage key of a level's ghost. Generated levels were rebuilt once: their old ghosts fit no more. */
+export const ghostKeyOf = (id: number, hard: boolean): string => `L${id}${hard ? 'h' : ''}${GENERATED_IDS.includes(id) ? '.2' : ''}`;
 
 export const LEVEL_COUNT = WORLDS.reduce((n, w) => n + w.levels.length, 0);
 export const worldOf = (id: number): WorldDef => WORLDS[Math.floor(id / 100) - 1]!;
@@ -215,8 +223,10 @@ export const getLevel = (id: number, opts: { fresh?: boolean } = {}): CampaignLe
       seed: id * 31 + 7,
       difficulty: e.d,
       mechs: e.mechs,
+      layout: e.layout,
       rows: e.rows ?? (n >= 12 ? 5 : 4),
       hop: e.hop ?? true,
+      ...(e.dark ? { dark: true } : {}),
       ...(e.avalanche ? { avalanche: true } : {}),
     };
     const g = generateLevel(spec, opts.fresh ? undefined : BAKED[id]);

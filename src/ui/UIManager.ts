@@ -3,7 +3,7 @@ import { sound } from '../audio/SoundEngine';
 import type { DeathCause, Game } from '../Game';
 import { SHIELD_DEATHS, SKIP_DEATHS } from '../level/Assist';
 import { solveLevel } from '../level/Bot';
-import { STORY, WORLDS, getLevel, levelLabel, nextLevelId, parOf, worldOf, type WorldDef } from '../level/campaign/worlds';
+import { STORY, WORLDS, getLevel, ghostKeyOf, levelLabel, nextLevelId, parOf, worldOf, type WorldDef } from '../level/campaign/worlds';
 import type { DailyChallenge } from '../level/DailyGenerator';
 import { FROST_LEVELS, gradeFor } from '../level/FrostEnergy';
 import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson } from '../level/levels/practice';
@@ -239,7 +239,7 @@ export class UIManager {
     const L = getLevel(id);
     this.session = { kind: 'campaign', id, mode };
     const frost = this.d.frostEverywhere || FROST_LEVELS.includes(id);
-    this.begin(L.data, mode === 'hard' ? { timeScale: L.hardScale, ghostKey: `L${id}h`, assist: true, frost } : { ghostKey: `L${id}`, assist: true, frost });
+    this.begin(L.data, mode === 'hard' ? { timeScale: L.hardScale, ghostKey: ghostKeyOf(id, true), assist: true, frost } : { ghostKey: ghostKeyOf(id, false), assist: true, frost });
     const touch = this.d.game.input.mode === 'touch';
     if (mode === 'hard') this.toast(`<b>HARD MODE</b> · everything ×${L.hardScale.toFixed(1)} speed`, 2600);
     if (id === 101 && p.firstTime('controls')) {
@@ -251,7 +251,7 @@ export class UIManager {
     if (mode === 'normal') {
       const tips: string[] = [];
       for (const t of mechanicsIn(L.data).tips) {
-        if (!p.record(TIPS[t].intro).cleared && p.firstTime(`tip-${t}`)) tips.push(TIPS[t].text);
+        if ((TIPS[t].late || !p.record(TIPS[t].intro).cleared) && p.firstTime(`tip-${t}`)) tips.push(TIPS[t].text);
       }
       if (frost && p.firstTime('tip-frost')) tips.push('<b>Frost Energy:</b> ride the edge, drift and slip past danger to fill your ring');
       if (tips.length) this.toast(tips.join('<br/>'), 4000 + 1500 * tips.length);
@@ -262,8 +262,8 @@ export class UIManager {
   /** Mechanics of a level the player has not met yet. */
   private pendingLessons(id: number): Lesson[] {
     const p = this.d.progress;
-    if (p.record(id).cleared) return [];
-    return mechanicsIn(getLevel(id).data).lessons.filter((m) => !p.hasSeen(`lesson-${m}`) && !p.record(LESSONS[m].intro).cleared);
+    const played = p.record(id).cleared;
+    return mechanicsIn(getLevel(id).data).lessons.filter((m) => !p.hasSeen(`lesson-${m}`) && (LESSONS[m].late || (!played && !p.record(LESSONS[m].intro).cleared)));
   }
 
   /** Mark everything in a level as known (deep links and automated runs). */

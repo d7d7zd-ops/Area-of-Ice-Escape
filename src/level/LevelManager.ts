@@ -58,6 +58,7 @@ export class LevelManager implements Terrain {
   /** Effective ground: rafts float over anything, collapsed cracked ice is void. */
   surfaceAt(x: number, y: number): TileType {
     if (this.world.rafts.length && this.world.raftAt(x, y)) return TileType.Ice;
+    if (this.world.bridges.length && this.world.bridgeAt(x, y)) return TileType.Ice;
     const t = gridTileAt(this.level.grid, x, y);
     if (t === TileType.Void) return this.shoreAt(x, y);
     return this.collapsed(Math.floor(x), Math.floor(y)) ? TileType.Void : t;

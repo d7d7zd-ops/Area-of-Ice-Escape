@@ -1,5 +1,6 @@
 import { SKINS, TRAILS, type SkinId, type TrailId, type UnlockRule } from '../config/cosmetics';
 import { Storage } from '../engine/Storage';
+import { GENERATED_IDS } from './campaign/worlds';
 import type { LevelData } from './types';
 
 export type Medal = 'bronze' | 'silver' | 'gold' | 'platinum';
@@ -125,6 +126,18 @@ export class Progress {
     if (!this.d.hints.includes('cat-hero')) {
       if (this.d.skin === 'frost-cube') this.d.skin = 'black-cat';
       this.d.hints.push('cat-hero');
+      this.save();
+    }
+    // Generated levels got new layouts: old times mean nothing there. Medals and stars stay earned.
+    if (!this.d.hints.includes('levels-2')) {
+      for (const id of GENERATED_IDS) {
+        for (const suffix of ['', 'h']) {
+          const r = this.d.levels[`${id}${suffix}`];
+          if (r) this.d.levels[`${id}${suffix}`] = { ...r, bestTime: null, bestDeaths: null };
+          Storage.remove(`ghost.L${id}${suffix}`);
+        }
+      }
+      this.d.hints.push('levels-2');
       this.save();
     }
   }

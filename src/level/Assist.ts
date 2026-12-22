@@ -7,7 +7,7 @@ import { TileType, type Vec2 } from './types';
 /** Deaths at one checkpoint that grant a Frost Shield / offer to skip the section. */
 export const SHIELD_DEATHS = 5;
 export const SKIP_DEATHS = 10;
-/** Seconds of saw / spike / laser immunity after a rescue, counted from the first move. */
+/** Seconds of saw / spike / laser / lava immunity after a rescue, counted from the first move. */
 export const RESCUE_IMMUNITY = 1.2;
 
 const SAMPLE = 0.1; // s between remembered spots
@@ -64,7 +64,7 @@ export class Assist {
 
   /** True when this death must be ignored. Gates and avalanches always count. */
   immuneTo(cause: DeathCause): boolean {
-    return this.immunity > 0 && (cause === 'saw' || cause === 'spike' || cause === 'laser');
+    return this.immunity > 0 && (cause === 'saw' || cause === 'spike' || cause === 'laser' || cause === 'lava');
   }
 
   /**
