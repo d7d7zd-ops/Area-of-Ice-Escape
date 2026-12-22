@@ -177,6 +177,8 @@
 .criteria li { margin: 0.25em 0; opacity: 0.55; display: flex; align-items: center; gap: 0.5em; }
 .criteria li.ok { opacity: 1; }
 .criteria .medal { width: 1.1em; height: 1.1em; }
+.friend { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.7em; }
+.friend canvas { width: 80px; height: 60px; border-radius: 10px; background: radial-gradient(circle at 50% 45%, #1e3d63, #0b1d3a); }
 .unlock-note { margin: 0 0 1em; padding: 0.5em; border-radius: 12px; background: rgba(255, 212, 0, 0.14); border: 1px solid rgba(255, 212, 0, 0.4); font-weight: 800; }
 
 /* ---------------------------------------------------------------- shop */

@@ -595,14 +595,19 @@ export class UIManager {
       ['platinum', 'No deaths + all 3 ★'],
     ];
     const unlocks = [
-      ...out.unlockedSkins.map((k) => SKINS.find((x) => x.id === k)!.name),
       ...out.unlockedTrails.map((k) => TRAILS.find((x) => x.id === k)!.name),
     ];
     const notes: string[] = [];
+    const opened: string[] = [];
     if (r.skipped) notes.push('Section skipped: Bronze only. Replay it to earn the other medals!');
+    for (const k of out.unlockedSkins) {
+      const { name, unlock } = SKINS.find((x) => x.id === k)!;
+      notes.push(`<span class="friend"><canvas width="192" height="144" data-prev="${k}"></canvas><span>${unlock.kind === 'world' ? 'A new friend joins you' : 'New character'}: <b>${name}</b>!</span><button class="btn small primary" data-wear="${k}">Play as</button></span>`);
+    }
     if (unlocks.length) notes.push(`Unlocked: ${unlocks.join(', ')}!`);
-    if (mode === 'normal' && out.firstClear && p.isWorldMastered(w) && this.justMastered(w)) notes.push(`World ${w} complete — <b>Hard</b> and <b>One Life</b> unlocked!`);
-    if (worldDone && mode === 'normal' && w < 4) notes.push(`<b>${WORLDS[w]!.name}</b> unlocked!`);
+    if (mode === 'normal' && out.firstClear && p.isWorldMastered(w) && this.justMastered(w)) opened.push('<b>Hard</b>', '<b>One Life</b>');
+    if (worldDone && mode === 'normal' && w < 4) opened.push(`<b>${WORLDS[w]!.name}</b>`);
+    if (opened.length) notes.push(`World ${w}: ${opened.join(', ')} unlocked!`);
     const grade = r.style === null || r.skipped ? null : gradeFor(id, r.style, r.time, lv.parTime);
     const styleRow = grade === null ? '' : `<div class="style-row">Style <b class="grade g-${grade}">${grade}</b> ${r.style}${r.style! > prevStyle ? ' <span class="pb">BEST</span>' : ` · best ${prevStyle}`}</div>`;
     const nextLabel = nextId === null ? null : Math.floor(nextId / 100) !== w ? 'Next World' : 'Next Level';
@@ -650,8 +655,20 @@ export class UIManager {
         else this.showWorld(w, mode);
       },
     });
+    el.querySelectorAll<HTMLButtonElement>('[data-wear]').forEach((b) =>
+      b.addEventListener('click', () => {
+        sound.click();
+        p.equipSkin(b.dataset.wear as SkinId);
+        this.d.game.skin = p.skin;
+        el.querySelectorAll<HTMLButtonElement>('[data-wear]').forEach((o) => {
+          o.disabled = o === b;
+          o.textContent = o === b ? 'Equipped' : 'Play as';
+        });
+      }),
+    );
     this.setHud(false);
     this.show('results', el);
+    this.drawPreviews(el, 'skins');
   }
 
   private masteredShown = new Set<number>();
@@ -967,7 +984,7 @@ export class UIManager {
     this.drawPreviews(panel);
   }
 
-  private drawPreviews(panel: HTMLElement): void {
+  private drawPreviews(panel: HTMLElement, tab = this.shopTab): void {
     panel.querySelectorAll<HTMLCanvasElement>('canvas[data-prev]').forEach((c) => {
       const ctx = c.getContext('2d');
       if (!ctx) return;
@@ -976,7 +993,7 @@ export class UIManager {
       const s = 48; // px per tile
       ctx.save();
       ctx.scale(s, s);
-      if (this.shopTab === 'trails') {
+      if (tab === 'trails') {
         const tr = new Trail();
         for (let i = 0; i <= 24; i++) {
           const u = i / 24;

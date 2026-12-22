@@ -5,12 +5,39 @@ export type Mood = 'calm' | 'squint' | 'scared' | 'happy';
 
 type P3 = readonly [number, number, number];
 
-/** Coat and outfit of one skin. Every skin is the same kitten, so they all share its poses. */
+/** A friend with its own build. Sizes in units of k standing, of the ball radius when rolled up. */
+interface Animal {
+  /** Standing outline: ellipses [x, y, rx, ry]. */
+  blobs: readonly (readonly [number, number, number, number])[];
+  /** Standing eyes, mirrored: far apart and low is what makes them look dopey. */
+  eye: { x: number; y: number; r: number };
+  /** White eyeballs whose pupils drift apart (radius of the pupil relative to the eye). */
+  goggle?: number;
+  /** Half-closed lids of this colour. */
+  lid?: string;
+  /** Markings under the eyes. */
+  front: (ctx: CanvasRenderingContext2D, k: number, t: number) => void;
+  /** Hat etc., over everything. */
+  hat?: (ctx: CanvasRenderingContext2D, k: number, t: number) => void;
+  ballEyes: readonly [P3, P3];
+  ballEyeSize: number;
+  /** Things sticking out of the ball: ears, eye bumps, an orange. `col` defaults to the fur. */
+  knobs?: readonly { dir: P3; size: number; col?: string; hat?: boolean }[];
+  /** Eyes sit on the first two knobs (frog) and stay round while they turn. */
+  eyesOnKnobs?: boolean;
+  /** Wide mouth drawn across the ball in this colour. */
+  grin?: string;
+  /** Bumpy outline of this many tufts. */
+  wool?: number;
+}
+
+/** Coat and outfit of one skin. Cats share one build; the friends bring their own. */
 interface Look {
   fur: string;
   rim: string;
   inner: string;
   eye: string;
+  animal?: Animal;
   /** Round fur markings on the ball: direction on the unit sphere, angular radius, colour. */
   marks?: readonly (readonly [P3, number, string])[];
   /** Extras behind / over the standing kitten (x right, y down, unit = kitten size k). */
@@ -129,7 +156,133 @@ const LOOKS: Record<SkinId, Look> = {
     },
     shell: (ctx, r) => helmet(ctx, 0, 0, r * 1.42),
   },
+  // Seal pup: a loaf with shiny eyes, whiskers and a tongue that never quite goes back in.
+  seal: {
+    fur: '#9FB8D2', rim: '#24405F', inner: '#FF9EB6', eye: '#16202F',
+    marks: [[[0, 0.42, 0.91], 0.5, '#F4F9FF'], [[0, 0.24, 0.97], 0.12, '#24304A'], [[0.03, 0.62, 0.78], 0.13, '#FF8FA8'], [[0.3, -0.75, -0.55], 0.17, '#7E9ABB'], [[-0.45, -0.5, -0.74], 0.22, '#7E9ABB'], [[0.2, 0.1, -0.97], 0.26, '#7E9ABB'], [[-0.3, -0.9, 0.2], 0.1, '#7E9ABB']],
+    animal: {
+      blobs: [[0, 0.3, 0.42, 0.24], [0, -0.02, 0.5, 0.42], [-0.5, 0.42, 0.16, 0.08], [0.5, 0.42, 0.16, 0.08]],
+      eye: { x: 0.27, y: -0.02, r: 0.105 },
+      front: (ctx, k) => {
+        for (const [x, y, r] of [[-0.2, -0.32, 0.05], [0.05, -0.36, 0.04], [0.24, -0.29, 0.055]] as const) oval(ctx, x * k, y * k, r * k, r * 0.8 * k, '#7E9ABB');
+        oval(ctx, 0, 0.36 * k, 0.24 * k, 0.13 * k, '#F4F9FF');
+        oval(ctx, 0.02 * k, 0.24 * k, 0.05 * k, 0.07 * k, '#FF8FA8');
+        for (const sg of [-1, 1]) oval(ctx, sg * 0.085 * k, 0.14 * k, 0.12 * k, 0.095 * k, '#F4F9FF');
+        oval(ctx, 0, 0.07 * k, 0.06 * k, 0.04 * k, '#24304A');
+        strokes(ctx, k, '#24405F', 0.018, [[0.18, 0.12, 0.4, 0.08], [0.18, 0.17, 0.4, 0.19], [-0.18, 0.12, -0.4, 0.08], [-0.18, 0.17, -0.4, 0.19]]);
+      },
+      ballEyes: [[-0.62, 0, 0.78], [0.62, 0, 0.78]],
+      ballEyeSize: 0.25,
+    },
+  },
+  // Capybara: nothing bothers it. It took its orange along from the hot spring.
+  capybara: {
+    fur: '#A8744A', rim: '#4A2A16', inner: '#D99A78', eye: '#2A1710',
+    marks: [[[0, 0.42, 0.91], 0.52, '#8A5A38'], [[-0.14, 0.22, 0.96], 0.08, '#3A2014'], [[0.14, 0.22, 0.96], 0.08, '#3A2014'], [[0, 0.62, 0.78], 0.1, '#3A2014'], [[0, 0.1, -0.99], 0.4, '#96643E']],
+    animal: {
+      blobs: [[0, 0.32, 0.36, 0.22], [0, -0.06, 0.45, 0.38], [0, 0.1, 0.4, 0.28], [-0.36, -0.38, 0.12, 0.11], [0.36, -0.38, 0.12, 0.11]],
+      eye: { x: 0.31, y: -0.12, r: 0.09 },
+      lid: '#8A5A38',
+      front: (ctx, k) => {
+        for (const sg of [-1, 1]) oval(ctx, sg * 0.36 * k, -0.38 * k, 0.06 * k, 0.055 * k, '#D99A78');
+        oval(ctx, 0, 0.13 * k, 0.27 * k, 0.2 * k, '#8A5A38');
+        for (const sg of [-1, 1]) oval(ctx, sg * 0.09 * k, 0.05 * k, 0.035 * k, 0.045 * k, '#3A2014');
+        strokes(ctx, k, '#3A2014', 0.028, [[0, 0.14, 0, 0.22], [-0.09, 0.24, 0, 0.22], [0, 0.22, 0.09, 0.24]]);
+      },
+      hat: (ctx, k, t) => {
+        const w = Math.sin(t * 2.2) * 0.02 * k;
+        oval(ctx, w, -0.53 * k, 0.2 * k, 0.185 * k, '#7A3A08');
+        oval(ctx, w, -0.53 * k, 0.165 * k, 0.15 * k, '#FF9A2E');
+        oval(ctx, w - 0.05 * k, -0.58 * k, 0.045 * k, 0.03 * k, '#FFD08A');
+        poly(ctx, k, [0, -0.67, 0.16, -0.78, 0.13, -0.65], '#4E9A36');
+      },
+      ballEyes: [[-0.64, -0.2, 0.74], [0.64, -0.2, 0.74]],
+      ballEyeSize: 0.21,
+      knobs: [{ dir: [-0.72, -0.66, 0.1], size: 0.27 }, { dir: [0.72, -0.66, 0.1], size: 0.27 }, { dir: [0, -1, 0.05], size: 0.34, col: '#FF9A2E', hat: true }],
+    },
+  },
+  // Frog: one eye on the track, the other one somewhere else.
+  frog: {
+    fur: '#6DB33F', rim: '#1C4218', inner: '#FF9EB6', eye: '#1B2A12',
+    marks: [[[0, 0.84, 0.54], 0.5, '#F2F7C8'], [[0.24, 0.44, 0.86], 0.13, '#FF8FA8'], [[-0.08, -0.04, 1], 0.035, '#1C4218'], [[0.08, -0.04, 1], 0.035, '#1C4218'], [[0.3, -0.3, -0.9], 0.26, '#549A2E'], [[-0.4, 0.25, -0.88], 0.2, '#549A2E']],
+    animal: {
+      blobs: [[0, 0.32, 0.38, 0.21], [0, 0.03, 0.52, 0.35], [-0.27, -0.32, 0.19, 0.18], [0.27, -0.32, 0.19, 0.18], [-0.4, 0.45, 0.17, 0.07], [0.4, 0.45, 0.17, 0.07]],
+      eye: { x: 0.27, y: -0.33, r: 0.14 },
+      goggle: 0.48,
+      front: (ctx, k) => {
+        oval(ctx, 0, 0.35 * k, 0.25 * k, 0.14 * k, '#F2F7C8');
+        // A long flat smile with the tip of a tongue.
+        oval(ctx, 0.14 * k, 0.17 * k, 0.05 * k, 0.065 * k, '#FF8FA8');
+        ctx.strokeStyle = '#1C4218';
+        ctx.lineWidth = 0.032 * k;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-0.3 * k, 0.08 * k);
+        ctx.quadraticCurveTo(0, 0.18 * k, 0.3 * k, 0.08 * k);
+        ctx.stroke();
+        for (const sg of [-1, 1]) oval(ctx, sg * 0.05 * k, -0.04 * k, 0.014 * k, 0.018 * k, '#1C4218');
+      },
+      hat: (ctx, k, t) => {
+        ctx.save();
+        ctx.translate(0, -0.35 * k);
+        ctx.rotate(Math.sin(t * 2.6) * 0.12);
+        strokes(ctx, k, '#2F7A4A', 0.03, [[0, 0.06, 0, -0.14]]);
+        poly(ctx, k, [0, -0.12, 0.09, -0.27, 0.24, -0.25, 0.15, -0.12], '#3FA35C');
+        poly(ctx, k, [0, -0.12, -0.08, -0.22, -0.2, -0.2, -0.13, -0.1], '#57BE74');
+        ctx.restore();
+      },
+      eyesOnKnobs: true,
+      grin: '#1C4218',
+      ballEyes: [[-0.5, -0.66, 0.56], [0.5, -0.66, 0.56]],
+      ballEyeSize: 0.27,
+      knobs: [{ dir: [-0.56, -0.8, 0.22], size: 0.38 }, { dir: [0.56, -0.8, 0.22], size: 0.38 }],
+    },
+  },
+  // Sheep: a cloud that fell asleep and forgot to stay up.
+  sheep: {
+    fur: '#FFF6EC', rim: '#6A5398', inner: '#FF9EB6', eye: '#FFFFFF',
+    marks: [[[0, 0.18, 0.98], 0.66, '#6B4A63'], [[0, 0.55, 0.83], 0.12, '#FF8FA8'], [[0, 0.32, 0.95], 0.09, '#3A2438'], [[0, -0.55, 0.83], 0.34, '#FFF6EC'], [[-0.34, -0.42, 0.84], 0.22, '#FFF6EC'], [[0.34, -0.42, 0.84], 0.22, '#FFF6EC'], [[0.3, 0.1, -0.95], 0.2, '#F3DDE8'], [[-0.4, -0.4, -0.82], 0.18, '#F3DDE8']],
+    animal: {
+      blobs: [[0, 0.3, 0.36, 0.22], ...Array.from({ length: 11 }, (_, i): [number, number, number, number] => [Math.cos((i / 11) * 6.283) * 0.38, -0.05 + Math.sin((i / 11) * 6.283) * 0.31, 0.155, 0.15])],
+      eye: { x: 0.18, y: -0.01, r: 0.085 },
+      goggle: 0.55,
+      lid: '#543850',
+      front: (ctx, k) => {
+        oval(ctx, 0, -0.05 * k, 0.4 * k, 0.34 * k, '#FFF6EC');
+        for (const sg of [-1, 1]) {
+          ctx.save();
+          ctx.translate(sg * 0.4 * k, 0.03 * k);
+          ctx.rotate(sg * 0.45);
+          oval(ctx, 0, 0, 0.17 * k, 0.085 * k, '#6B4A63');
+          oval(ctx, sg * 0.01 * k, 0.01 * k, 0.1 * k, 0.04 * k, '#C98AA6');
+          ctx.restore();
+        }
+        oval(ctx, 0, 0.06 * k, 0.29 * k, 0.27 * k, '#6B4A63');
+        oval(ctx, 0.03 * k, 0.26 * k, 0.045 * k, 0.065 * k, '#FF8FA8');
+        for (const sg of [-1, 1]) oval(ctx, sg * 0.04 * k, 0.13 * k, 0.018 * k, 0.022 * k, '#3A2438');
+        strokes(ctx, k, '#3A2438', 0.024, [[-0.07, 0.2, 0, 0.22], [0, 0.22, 0.07, 0.2]]);
+        // Woolly fringe.
+        for (const [x, y, r] of [[-0.16, -0.22, 0.12], [0.16, -0.22, 0.12], [0, -0.25, 0.15]] as const) oval(ctx, x * k, y * k, r * k, r * 0.85 * k, '#FFF6EC');
+      },
+      ballEyes: [[-0.38, 0, 0.92], [0.38, 0, 0.92]],
+      ballEyeSize: 0.2,
+      knobs: [{ dir: [-0.98, 0.1, 0.2], size: 0.24, col: '#6B4A63' }, { dir: [0.98, 0.1, 0.2], size: 0.24, col: '#6B4A63' }],
+      wool: 11,
+    },
+  },
 };
+
+function strokes(ctx: CanvasRenderingContext2D, k: number, col: string, w: number, lines: readonly (readonly [number, number, number, number])[]): void {
+  ctx.strokeStyle = col;
+  ctx.lineWidth = w * k;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const [a, b, c, d] of lines) {
+    ctx.moveTo(a * k, b * k);
+    ctx.lineTo(c * k, d * k);
+  }
+  ctx.stroke();
+}
 
 function helmet(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   ctx.fillStyle = 'rgba(200,235,255,0.2)';
@@ -161,7 +314,8 @@ export const drawSkin = (ctx: CanvasRenderingContext2D, id: SkinId, s: number, t
   if (c < 0.5) {
     const sc = 1 - c * 0.7;
     ctx.scale(sc, sc);
-    drawKitten(ctx, look, k, t, heading, mood);
+    if (look.animal) drawFriend(ctx, look, look.animal, k, t, heading, mood);
+    else drawKitten(ctx, look, k, t, heading, mood);
   } else {
     const sc = 0.65 + (c - 0.5) * 0.7;
     ctx.scale(sc, sc);
@@ -282,6 +436,51 @@ const drawKitten = (ctx: CanvasRenderingContext2D, look: Look, k: number, t: num
   ctx.fill();
 };
 
+/** Standing friend: outlined blobs, markings, then a dopey face. */
+const drawFriend = (ctx: CanvasRenderingContext2D, look: Look, a: Animal, k: number, t: number, heading: number, mood: Mood): void => {
+  if (mood === 'happy') {
+    const st = Math.sin(Math.min(1, (t * 0.9) % 2) * Math.PI) * 0.14;
+    ctx.scale(1 - st * 0.5, 1 + st);
+  }
+  // Slow, sleepy breathing instead of the kitten's bounce.
+  const br = Math.sin(t * 2.6) * 0.02;
+  ctx.scale(1 + br, 1 - br);
+  for (const [pad, col] of [[0.045 * k, look.rim], [0, look.fur]] as const) for (const [x, y, rx, ry] of a.blobs) oval(ctx, x * k, y * k, rx * k + pad, ry * k + pad, col);
+  a.front(ctx, k, t);
+  const { x, y, r } = a.eye;
+  for (const sg of [-1, 1]) if (!a.goggle) oval(ctx, sg * (x + 0.06) * k, (y + 0.15) * k, 0.07 * k, 0.04 * k, 'rgba(255,120,160,0.5)');
+  const gx = Math.cos(heading) * 0.02;
+  const gy = Math.sin(heading) * 0.015;
+  const blink = t % 4.6 < 0.22;
+  for (const sg of [-1, 1]) {
+    const ex = sg * x * k;
+    const ey = y * k;
+    if (blink || mood === 'happy') {
+      ctx.strokeStyle = look.eye;
+      ctx.lineWidth = 0.035 * k;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(ex, ey + 0.03 * k, r * 0.85 * k, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      continue;
+    }
+    if (a.goggle) {
+      oval(ctx, ex, ey, r * k, r * k, '#FFFFFF');
+      oval(ctx, ex + (sg * r * 0.3 + gx) * k, ey + (sg * r * 0.12 + gy) * k, r * a.goggle * k, r * a.goggle * k, '#15151D');
+    } else {
+      oval(ctx, ex + gx * k, ey + gy * k, r * k, r * 1.05 * k, look.eye);
+      oval(ctx, ex + (gx - r * 0.32) * k, ey + (gy - r * 0.35) * k, r * 0.34 * k, r * 0.34 * k, '#FFFFFF');
+    }
+    if (a.lid) {
+      ctx.fillStyle = a.lid;
+      ctx.beginPath();
+      ctx.arc(ex + (a.goggle ? 0 : gx * k), ey + (a.goggle ? 0 : gy * k), r * 1.12 * k, Math.PI, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  a.hat?.(ctx, k, t);
+};
+
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
 /** The kitten's key features as directions on a unit sphere (x right, y down, z to the viewer). */
@@ -290,6 +489,12 @@ const BALL = {
   glints: [[-0.48, -0.19, 0.86], [0.32, -0.19, 0.93]] as P3[],
   nose: [0, 0.28, 0.96] as P3,
   ears: [[-0.56, -0.8, 0.2], [0.56, -0.8, 0.2]] as P3[],
+};
+
+/** A direction on the sphere moved a little across its surface. */
+const nudge = ([x, y, z]: P3, dx: number, dy: number): P3 => {
+  const l = Math.hypot(x + dx, y + dy, z);
+  return [(x + dx) / l, (y + dy) / l, z / l];
 };
 
 /** Camera tilt the ball is seen under: 0 = straight down, PI/2 = from the side. */
@@ -326,7 +531,11 @@ const drawCatBall = (ctx: CanvasRenderingContext2D, look: Look, k: number, roll:
     ctx.ellipse(x * r * Math.cos(ang), y * r * Math.cos(ang), r * Math.sin(ang) * z, r * Math.sin(ang), Math.atan2(y, x), 0, Math.PI * 2);
     ctx.fill();
   };
-  const ears = BALL.ears.map(turn);
+  const pet = look.animal;
+  const eyes: readonly P3[] = pet?.ballEyes ?? BALL.eyes;
+  const eyeSize = pet?.ballEyeSize ?? 0.34;
+  const ears = pet ? [] : BALL.ears.map(turn);
+  const knobs = (pet?.knobs ?? []).map((n) => ({ ...n, at: turn(n.dir) }));
   /** A rounded ear from `from`·r outward: fixed width, so it never thins to a line as it turns. */
   const ear = (e: P3, from: number, width: number, length: number): void => {
     const flat = Math.hypot(e[0], e[1]) || 1e-6;
@@ -344,6 +553,12 @@ const drawCatBall = (ctx: CanvasRenderingContext2D, look: Look, k: number, roll:
   const silhouette = (pad: number, col: string): void => {
     ctx.fillStyle = col;
     for (const e of ears) ear(e, 0.7, 0.44 * r + pad, 1.32 * r + pad * 2);
+    for (const n of knobs) if (!n.hat || n.at[2] < 0) oval(ctx, n.at[0] * r, n.at[1] * r, n.size * r + pad, n.size * r + pad, pad ? col : (n.col ?? col));
+    for (let i = 0; i < (pet?.wool ?? 0); i++) {
+      const a = (i / pet!.wool!) * Math.PI * 2 + roll * 0.4;
+      oval(ctx, Math.cos(a) * r * 0.86, Math.sin(a) * r * 0.86, 0.29 * r + pad, 0.29 * r + pad, col);
+    }
+    ctx.fillStyle = col;
     ctx.beginPath();
     ctx.arc(0, 0, r + pad, 0, Math.PI * 2);
     ctx.fill();
@@ -364,11 +579,25 @@ const drawCatBall = (ctx: CanvasRenderingContext2D, look: Look, k: number, roll:
   }
   ctx.restore();
   for (const [dir, ang, col] of look.marks ?? []) patch(dir, ang, col);
+  if (pet?.grin) {
+    ctx.strokeStyle = pet.grin;
+    ctx.lineWidth = 0.075 * r;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    let pen = false;
+    for (let i = -6; i <= 6; i++) {
+      const a = i * 0.1;
+      const [x, y, z] = turn(nudge([Math.sin(a), 0.36 - 0.16 * (i / 6) ** 2, Math.cos(a)], 0, 0));
+      if (z > 0.05) ctx[pen ? 'lineTo' : 'moveTo'](x * r, y * r);
+      pen = z > 0.05;
+    }
+    ctx.stroke();
+  }
   if (asleep) {
     ctx.strokeStyle = look.eye;
     ctx.lineWidth = 0.09 * r;
     ctx.lineCap = 'round';
-    for (const q of BALL.eyes) {
+    for (const q of eyes) {
       const [x, y] = turn(q);
       ctx.beginPath();
       ctx.arc(x * r, y * r - 0.08 * r, 0.24 * r, Math.PI * 0.15, Math.PI * 0.85);
@@ -380,7 +609,7 @@ const drawCatBall = (ctx: CanvasRenderingContext2D, look: Look, k: number, roll:
     ctx.lineWidth = 0.13 * r;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    BALL.eyes.forEach((q, i) => {
+    eyes.forEach((q, i) => {
       const [x, y, z] = turn(q);
       if (z <= 0.15) return;
       const sg = i ? 1 : -1;
@@ -395,14 +624,38 @@ const drawCatBall = (ctx: CanvasRenderingContext2D, look: Look, k: number, roll:
       }
       ctx.stroke();
     });
+  } else if (pet?.eyesOnKnobs) {
+    knobs.slice(0, 2).forEach((n, i) => {
+      const [x, y, z] = n.at;
+      if (z < -0.15) return;
+      const sg = i ? 1 : -1;
+      const q = n.size * r * (mood === 'scared' ? 0.86 : 0.74);
+      oval(ctx, x * r, y * r, q, q, '#FFFFFF');
+      const pupil = q * (mood === 'scared' ? 0.28 : (pet.goggle ?? 0.5));
+      oval(ctx, x * r + sg * q * 0.28, y * r + sg * q * 0.14, pupil, pupil, '#15151D');
+    });
   } else if (mood === 'scared') {
     // Wide white eyes with tiny pupils.
-    for (const q of BALL.eyes) patch(q, 0.42, look.fur === '#F3F8FF' ? '#BFE2FF' : '#FFFFFF');
-    for (const q of BALL.eyes) patch(q, 0.13, '#15151D');
+    for (const q of eyes) patch(q, pet ? eyeSize + 0.08 : 0.42, look.fur === '#F3F8FF' ? '#BFE2FF' : '#FFFFFF');
+    for (const q of eyes) patch(q, pet ? 0.1 : 0.13, '#15151D');
+  } else if (pet) {
+    eyes.forEach((q, i) => {
+      const sg = i ? 1 : -1;
+      patch(q, eyeSize, pet.goggle ? '#FFFFFF' : look.eye);
+      if (pet.goggle) patch(nudge(q, sg * 0.09, sg * 0.03), eyeSize * pet.goggle, '#15151D');
+      else patch(nudge(q, -0.07, -0.08), eyeSize * 0.34, '#FFFFFF');
+      if (pet.lid) patch(nudge(q, 0, -eyeSize * 1.3), eyeSize * 1.1, pet.lid);
+    });
   } else {
-    for (const q of BALL.eyes) patch(q, 0.34, look.eye);
+    for (const q of eyes) patch(q, eyeSize, look.eye);
     for (const q of BALL.glints) patch(q, 0.11, '#FFFFFF');
   }
-  patch(BALL.nose, 0.06, PINK);
+  if (!pet) patch(BALL.nose, 0.06, PINK);
+  // An orange balances on the near side of the ball too.
+  for (const n of knobs) {
+    if (!n.hat || n.at[2] < 0) continue;
+    oval(ctx, n.at[0] * r, n.at[1] * r, n.size * r + 0.03 * k, n.size * r + 0.03 * k, RIM);
+    oval(ctx, n.at[0] * r, n.at[1] * r, n.size * r, n.size * r, n.col ?? FUR);
+  }
   ctx.restore();
 };

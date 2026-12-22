@@ -256,6 +256,8 @@ export class Progress {
         return true;
       case 'clear':
         return this.record(rule.level).cleared;
+      case 'world':
+        return this.isWorldMastered(rule.world);
       case 'stars':
         return this.totalStars >= rule.count;
       case 'ad':
@@ -370,6 +372,8 @@ export const ruleLabel = (rule: UnlockRule): string => {
   switch (rule.kind) {
     case 'free':
       return 'Free';
+    case 'world':
+      return `Finish World ${rule.world}`;
     case 'clear':
       return `Clear Level ${Math.floor(rule.level / 100)}-${rule.level % 100}`;
     case 'stars':

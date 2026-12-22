@@ -15,7 +15,7 @@ import { FROST_LEVELS, FrostEnergy, gradeFor } from '../src/level/FrostEnergy';
 import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson, type Tip } from '../src/level/levels/practice';
 import { Camera } from '../src/engine/Camera';
 import { nitroFlow } from '../src/level/NitroFlow';
-import { medalsFor } from '../src/level/Progress';
+import { medalsFor, Progress } from '../src/level/Progress';
 import { GridBuilder } from '../src/level/levels/builder';
 import { TileType, type EntityConfig, type LevelData } from '../src/level/types';
 import { PlayerPhysics, type SteerInput } from '../src/physics/PlayerPhysics';
@@ -522,6 +522,20 @@ const sim = (level: LevelData): Sim => {
   check('worlds: each has its own mechanic', uses('wind', 1) >= 2 && uses('tide', 2) >= 3 && uses('lantern', 3) >= 3 && uses('bridge', 4) >= 5, [uses('wind', 1), uses('tide', 2), uses('lantern', 3), uses('bridge', 4)].join('/'));
   const vertical = gens.filter((l) => l.height > l.width).length;
   check('worlds: layouts vary', vertical >= 8 && vertical <= 24, `${vertical}/${gens.length} taller than wide`);
+}
+
+// ---- World friends ----
+{
+  const p = new Progress();
+  const clear = (id: number) => p.finishRun({ level: getLevel(id).data, time: 99, deaths: 9, starIds: [] });
+  const ok: boolean[] = [];
+  (['seal', 'capybara', 'frog', 'sheep'] as const).forEach((id, i) => {
+    const base = (i + 1) * 100;
+    for (let n = 1; n < 15; n++) clear(base + n);
+    ok.push(!p.isSkinUnlocked(id));
+    ok.push(clear(base + 15).unlockedSkins.includes(id));
+  });
+  check('friends: each finished world unlocks its own', ok.length === 8 && ok.every(Boolean), ok.join());
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');
