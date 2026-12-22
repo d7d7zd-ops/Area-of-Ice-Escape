@@ -1,4 +1,5 @@
 import { CRACK_DELAY, CRACK_RESTORE } from '../config/constants';
+import { NO_PERK, type Perk } from '../config/perks';
 import { gridTileAt, type Terrain } from '../physics/Collision';
 import { EntityWorld } from './EntityWorld';
 import { insideOutline, levelOutline } from './Outline';
@@ -36,10 +37,17 @@ export class LevelManager implements Terrain {
   /** Cracked tiles that are not intact, keyed by y * width + x. */
   readonly cracks = new Map<number, CrackState>();
 
+  private perk: Perk = NO_PERK;
+
+  setPerk(perk: Perk): void {
+    this.perk = this.world.perk = perk;
+  }
+
   load(level: LevelData): void {
     this.level = level;
     this.route = [level.spawn, ...level.checkpoints];
     this.world = new EntityWorld(level);
+    this.world.perk = this.perk;
     this.restart();
   }
 
@@ -86,7 +94,7 @@ export class LevelManager implements Terrain {
     if (this.timerRunning) this.time += dt;
     for (const [k, c] of this.cracks) {
       c.t += dt;
-      if (c.phase === 'cracking' && c.t >= CRACK_DELAY) {
+      if (c.phase === 'cracking' && c.t >= CRACK_DELAY * this.perk.crack) {
         c.phase = 'collapsed';
         c.t = 0;
       } else if (c.phase === 'collapsed' && c.t >= CRACK_RESTORE) {

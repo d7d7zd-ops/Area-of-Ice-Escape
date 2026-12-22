@@ -11,6 +11,7 @@
     "test": "node scripts/run-ts.mjs scripts/sim-tests.ts",
     "validate": "node scripts/run-ts.mjs scripts/validate.ts",
     "solve": "node scripts/run-ts.mjs scripts/solve.ts",
+    "perks": "node scripts/run-ts.mjs scripts/perks.ts",
     "bake": "node scripts/run-ts.mjs scripts/bake-campaign.ts"
   },
   "devDependencies": {

@@ -128,6 +128,18 @@ export class Progress {
       this.d.hints.push('cat-hero');
       this.save();
     }
+    // Unlock rules changed: characters already earned (or worn) under the old ones stay.
+    if (!this.d.hints.includes('skins-2')) {
+      if (raw) {
+        const keep: SkinId[] = [];
+        if (this.d.skin === 'frost-cube') keep.push('frost-cube');
+        if (this.totalStars >= 10) keep.push('cyber-skater');
+        if (this.record(215).cleared) keep.push('lava-core');
+        for (const id of keep) if (!this.d.adUnlocks.includes(`skin:${id}`)) this.d.adUnlocks.push(`skin:${id}`);
+      }
+      this.d.hints.push('skins-2');
+      this.save();
+    }
     // Generated levels got new layouts: old times mean nothing there. Medals and stars stay earned.
     if (!this.d.hints.includes('levels-2')) {
       for (const id of GENERATED_IDS) {
@@ -203,6 +215,18 @@ export class Progress {
     return n;
   }
 
+  /** Levels with a gold medal in either mode. */
+  get goldCount(): number {
+    return new Set(Object.entries(this.d.levels).filter(([, r]) => r.medals.includes('gold')).map(([k]) => parseInt(k, 10))).size;
+  }
+
+  /** "12/30" for rules that count something, else ''. */
+  ruleProgress(rule: UnlockRule): string {
+    if (rule.kind === 'stars') return `${Math.min(this.totalStars, rule.count)}/${rule.count}`;
+    if (rule.kind === 'gold') return `${Math.min(this.goldCount, rule.count)}/${rule.count}`;
+    return '';
+  }
+
   get totalDeaths(): number {
     return this.d.totalDeaths;
   }
@@ -251,6 +275,8 @@ export class Progress {
 
   // ---------------------------------------------------------------- cosmetics
   private ruleMet(rule: UnlockRule, id: string): boolean {
+    if (this.d.adUnlocks.includes(id)) return true; // granted: watched an ad, or earned under older rules
+    if (rule.kind !== 'ad' && this.d.unlockAll) return true;
     switch (rule.kind) {
       case 'free':
         return true;
@@ -260,8 +286,10 @@ export class Progress {
         return this.isWorldMastered(rule.world);
       case 'stars':
         return this.totalStars >= rule.count;
+      case 'gold':
+        return this.goldCount >= rule.count;
       case 'ad':
-        return this.d.adUnlocks.includes(id);
+        return false;
     }
   }
 
@@ -372,6 +400,8 @@ export const ruleLabel = (rule: UnlockRule): string => {
   switch (rule.kind) {
     case 'free':
       return 'Free';
+    case 'gold':
+      return `Earn ${rule.count} gold medals`;
     case 'world':
       return `Finish World ${rule.world}`;
     case 'clear':

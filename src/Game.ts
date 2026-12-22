@@ -1,5 +1,6 @@
 import { DEATH_HITSTOP, DEATH_RESPAWN_AT, FIXED_DT, HOP_DISTANCE, SPAWN_POP_TIME, THEMES } from './config/constants';
 import type { SkinId, TrailId } from './config/cosmetics';
+import { NO_PERK, PERKS } from './config/perks';
 import { PRISM } from './render/EntityRenderer';
 import { skinColors, type Mood } from './render/SkinRenderer';
 import { Trail } from './render/TrailRenderer';
@@ -30,6 +31,8 @@ export interface LoadOptions {
   assist?: boolean;
   /** Frost Energy trial. */
   frost?: boolean;
+  /** Next level of the same run: a spent cushion stays spent. */
+  sameRun?: boolean;
 }
 
 const MOVE_TEXT: Record<FrostMove, string> = { skim: 'EDGE', drift: 'DRIFT', graze: 'CLOSE!' };
@@ -131,14 +134,18 @@ export class Game {
     this.player.hopUnlocked = level.unlockHop || this.opts.forceHop;
     this.frost.enabled = !!opts.frost;
     this.input.hopEnabled = this.player.hopUnlocked || this.frost.enabled;
-    this.restartLevel();
+    this.restartLevel(opts.sameRun);
   }
 
-  restartLevel(): void {
+  restartLevel(sameRun = false): void {
+    // Demos follow a route timed for the plain rules.
+    const perk = this.demo ? NO_PERK : PERKS[this.skin];
+    this.player.perk = this.assist.perk = perk;
+    this.levels.setPerk(perk);
     this.trail.clear();
     if (this.autopilot) this.autopilot.bot = new Bot(this.autopilot.route, this.autopilot.waits);
     this.levels.restart();
-    this.assist.reset();
+    this.assist.reset(sameRun);
     this.frost.reset();
     this.ghost.reset();
     this.newBest = false;
@@ -276,7 +283,8 @@ export class Game {
           return;
         case 'hop': {
           sound.hop();
-          const to = { x: ev.from.x + Math.cos(p.heading) * HOP_DISTANCE, y: ev.from.y + Math.sin(p.heading) * HOP_DISTANCE };
+          const reach = HOP_DISTANCE * p.perk.hopRange;
+          const to = { x: ev.from.x + Math.cos(p.heading) * reach, y: ev.from.y + Math.sin(p.heading) * reach };
           this.particles.afterimages(ev.from, to, p.heading, '#BFF6FF');
           this.particles.puff(ev.from.x, ev.from.y, 8, 'rgba(200,250,255,0.9)', 1.2);
           this.trail.cut();
@@ -344,6 +352,8 @@ export class Game {
 
     this.updateFrost(dt);
     this.updateMood(dt);
+    // Fireproof fur is not forever: it smokes while it holds.
+    if (lv.world.lavaSince !== null && Math.random() < dt * 40) this.particles.puff(p.pos.x, p.pos.y, 2, '#FFC24D', 1.6);
     if (p.moving && !p.airborne) this.trail.push(p.pos, this.simTime);
     this.trail.prune(this.simTime);
     if (this.hopFlash > 0) this.hopFlash = Math.max(0, this.hopFlash - dt * 3.5);

@@ -1,7 +1,8 @@
 import { SKINS, TRAILS, type SkinId, type TrailId } from '../config/cosmetics';
 import { sound } from '../audio/SoundEngine';
 import type { DeathCause, Game } from '../Game';
-import { SHIELD_DEATHS, SKIP_DEATHS } from '../level/Assist';
+import { PERKS } from '../config/perks';
+import { SKIP_DEATHS } from '../level/Assist';
 import { solveLevel } from '../level/Bot';
 import { STORY, WORLDS, getLevel, ghostKeyOf, levelLabel, nextLevelId, parOf, worldOf, type WorldDef } from '../level/campaign/worlds';
 import type { DailyChallenge } from '../level/DailyGenerator';
@@ -333,10 +334,10 @@ export class UIManager {
     const s = this.session;
     if (!s || s.kind !== 'onelife') return;
     const L = getLevel(s.world * 100 + s.n);
-    this.begin(L.data, { ghostKey: '__demo' });
+    this.begin(L.data, { ghostKey: '__demo', sameRun: s.n > 1 });
   }
 
-  private begin(level: LevelData, opts: { timeScale?: number; ghostKey?: string; assist?: boolean; frost?: boolean }): void {
+  private begin(level: LevelData, opts: { timeScale?: number; ghostKey?: string; assist?: boolean; frost?: boolean; sameRun?: boolean }): void {
     const g = this.d.game;
     g.stopDemo();
     g.skin = this.d.progress.skin;
@@ -565,7 +566,7 @@ export class UIManager {
     const s = this.session;
     if (s?.kind === 'campaign') {
       const n = this.d.game.levels.deathsAtCheckpoint;
-      if (n === SHIELD_DEATHS) this.toast('<b>Frost Shield!</b> It saves you from one crash or fall', 3500);
+      if (n === this.d.game.assist.perk.shieldDeaths) this.toast('<b>Frost Shield!</b> It saves you from one crash or fall', 3500);
       else if (n === SKIP_DEATHS) this.toast('Tough spot? You can <b>skip</b> this section', 3500);
     }
     if (!s || s.kind !== 'onelife') return;
@@ -602,7 +603,7 @@ export class UIManager {
     if (r.skipped) notes.push('Section skipped: Bronze only. Replay it to earn the other medals!');
     for (const k of out.unlockedSkins) {
       const { name, unlock } = SKINS.find((x) => x.id === k)!;
-      notes.push(`<span class="friend"><canvas width="192" height="144" data-prev="${k}"></canvas><span>${unlock.kind === 'world' ? 'A new friend joins you' : 'New character'}: <b>${name}</b>!</span><button class="btn small primary" data-wear="${k}">Play as</button></span>`);
+      notes.push(`<span class="friend"><canvas width="192" height="144" data-prev="${k}"></canvas><span>${unlock.kind === 'world' ? 'A new friend joins you' : 'New character'}: <b>${name}</b>!<br/><small><b>${PERKS[k].name}:</b> ${PERKS[k].text}</small></span><button class="btn small primary" data-wear="${k}">Play as</button></span>`);
     }
     if (unlocks.length) notes.push(`Unlocked: ${unlocks.join(', ')}!`);
     if (mode === 'normal' && out.firstClear && p.isWorldMastered(w) && this.justMastered(w)) opened.push('<b>Hard</b>', '<b>One Life</b>');
@@ -936,7 +937,8 @@ export class UIManager {
           (it) => `<div class="item ${it.equipped ? 'equipped' : ''}">
             <canvas width="192" height="144" data-prev="${it.id}"></canvas>
             <div class="name">${it.name}</div>
-            <div class="req">${it.unlocked ? (it.equipped ? 'Equipped' : 'Unlocked') : ruleLabel(it.rule)}</div>
+            ${it.id in PERKS ? `<div class="perk"><b>${PERKS[it.id as SkinId].name}</b>${PERKS[it.id as SkinId].text}</div>` : ''}
+            <div class="req">${it.unlocked ? (it.equipped ? 'Equipped' : 'Unlocked') : [ruleLabel(it.rule), p.ruleProgress(it.rule)].filter(Boolean).join(' · ')}</div>
             ${
               it.equipped
                 ? '<button class="btn small" disabled>Equipped</button>'

@@ -20,6 +20,7 @@ import {
   SNOW_SPEED,
   SPEED_ACCEL,
 } from '../config/constants';
+import { NO_PERK, type Perk } from '../config/perks';
 import { angleDiff, approach, clamp, wrapAngle } from '../engine/MathUtil';
 import { TileType, type CheckpointDef, type Vec2 } from '../level/types';
 import type { Terrain } from './Collision';
@@ -75,6 +76,8 @@ export class PlayerPhysics {
   /** Waiting on the spawn snow for the first input. */
   spawnHold = true;
   hopUnlocked = true;
+  /** Advantage of the character being played. */
+  perk: Perk = NO_PERK;
   hopCooldown = 0;
   /** >0 while the blink displacement is in progress. */
   hopTimer = 0;
@@ -118,7 +121,7 @@ export class PlayerPhysics {
     this.hopTimer = 0;
     this.hopBuffer = 0;
     this.coyote = 0;
-    this.coyoteLimit = COYOTE_TIME;
+    this.coyoteLimit = this.edgeTime;
     this.hanging = false;
     this.boostT = 0;
     this.boostMul = 1;
@@ -127,6 +130,10 @@ export class PlayerPhysics {
     this.turnIntensity = 0;
     this.cursed = false;
     this.events.length = 0;
+  }
+
+  private get edgeTime(): number {
+    return COYOTE_TIME * this.perk.coyote;
   }
 
   get airborne(): boolean {
@@ -147,7 +154,7 @@ export class PlayerPhysics {
 
   /** 0 = just used, 1 = ready. */
   get hopReadiness(): number {
-    return 1 - clamp(this.hopCooldown / HOP_COOLDOWN, 0, 1);
+    return 1 - clamp(this.hopCooldown / (HOP_COOLDOWN * this.perk.hopCooldown), 0, 1);
   }
 
   /** Immediately refill the hop (energy crystal). */
@@ -155,7 +162,7 @@ export class PlayerPhysics {
     // Grabbed mid-blink or while slipping off an edge: hang in the air for the follow-up blink.
     if (this.hopUnlocked && (this.airborne || this.surface === TileType.Void)) {
       this.hanging = this.surface === TileType.Void || this.airborne;
-      this.coyoteLimit = AIR_CHAIN_GRACE;
+      this.coyoteLimit = AIR_CHAIN_GRACE * this.perk.airChain;
       this.coyote = Math.min(this.coyote, COYOTE_TIME);
     }
     if (this.hopCooldown > 0) {
@@ -224,7 +231,7 @@ export class PlayerPhysics {
         // Ended over the void with the blink recharged (crystal mid-air): hang for the next one.
         const chained = this.hanging || this.hopCooldown <= 0;
         this.hanging = s === TileType.Void && this.hopUnlocked && chained;
-        this.coyoteLimit = this.hanging ? AIR_CHAIN_GRACE : COYOTE_TIME;
+        this.coyoteLimit = this.hanging ? AIR_CHAIN_GRACE * this.perk.airChain : this.edgeTime;
       }
       return;
     }
@@ -274,7 +281,7 @@ export class PlayerPhysics {
     } else {
       const nitro = groundForParams === TileType.NitroIce;
       // Raft decks are rough floe ice: twice the grip, so a full circle fits on the deck.
-      const turnRate = (nitro ? NITRO_TURN_RATE : ICE_TURN_RATE) * (this.deck ? RAFT_GRIP : 1);
+      const turnRate = (nitro ? NITRO_TURN_RATE : ICE_TURN_RATE * this.perk.turn) * (this.deck ? RAFT_GRIP : 1);
       const baseSpeed = (nitro ? NITRO_SPEED : ICE_SPEED) * this.boostMul;
       this.cursed = groundForParams === TileType.CurseIce;
       const inv = this.cursed ? -1 : 1;
@@ -314,7 +321,7 @@ export class PlayerPhysics {
       if (this.coyote > this.coyoteLimit) this.events.push('fall');
     } else {
       this.coyote = 0;
-      this.coyoteLimit = COYOTE_TIME;
+      this.coyoteLimit = this.edgeTime;
       this.hanging = false;
     }
   }
@@ -357,13 +364,14 @@ export class PlayerPhysics {
 
   private startHop(): void {
     this.hanging = false;
-    this.coyoteLimit = COYOTE_TIME;
-    this.hopCooldown = HOP_COOLDOWN;
+    this.coyoteLimit = this.edgeTime;
+    this.hopCooldown = HOP_COOLDOWN * this.perk.hopCooldown;
     this.hopTimer = HOP_DASH_TIME;
     this.hopFrom = { ...this.pos };
+    const reach = HOP_DISTANCE * this.perk.hopRange;
     this.hopTo = {
-      x: this.pos.x + Math.cos(this.heading) * HOP_DISTANCE,
-      y: this.pos.y + Math.sin(this.heading) * HOP_DISTANCE,
+      x: this.pos.x + Math.cos(this.heading) * reach,
+      y: this.pos.y + Math.sin(this.heading) * reach,
     };
     // A blink straightens the drift and keeps the current speed.
     this.velDir = this.heading;

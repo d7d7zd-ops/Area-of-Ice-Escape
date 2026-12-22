@@ -1,4 +1,5 @@
 import { CRYSTAL_PICKUP_R, HITBOX_R, VISUAL_R } from '../config/constants';
+import { NO_PERK, type Perk } from '../config/perks';
 import { circleSegOverlap, pointInRect } from '../physics/Collision';
 import { PathMotion } from './PathMotion';
 import type { CheckpointDef, EntityConfig, LevelData, PrismColor, Vec2 } from './types';
@@ -134,6 +135,10 @@ export class EntityWorld {
   readonly prisms: PrismRT[] = [];
   /** Colour of the bridges that are solid right now. */
   prism: PrismColor = 0;
+  /** Advantage of the character being played. */
+  perk: Perk = NO_PERK;
+  /** Clock time the skater got into flooded lava, or null. */
+  lavaSince: number | null = null;
   private committedPrism: PrismColor = 0;
   /** Whether respawning rewinds the hazard clock (levels with an avalanche). */
   readonly rewindOnRespawn: boolean;
@@ -225,8 +230,8 @@ export class EntityWorld {
         if (a.armT >= AVALANCHE_GRACE || playerMoving) a.state = 'running';
       }
       if (a.state === 'running') {
-        a.pos.x += a.cfg.direction.x * a.cfg.speed * dt;
-        a.pos.y += a.cfg.direction.y * a.cfg.speed * dt;
+        a.pos.x += a.cfg.direction.x * a.cfg.speed * this.perk.avalanche * dt;
+        a.pos.y += a.cfg.direction.y * a.cfg.speed * this.perk.avalanche * dt;
       }
     }
   }
@@ -281,8 +286,8 @@ export class EntityWorld {
   windAt(p: Vec2, out: Vec2): void {
     for (const w of this.winds) {
       if (!w.power || !inRect(p.x, p.y, w.cfg.from, w.cfg.to)) continue;
-      out.x += w.cfg.push.x * w.power;
-      out.y += w.cfg.push.y * w.power;
+      out.x += w.cfg.push.x * w.power * this.perk.wind;
+      out.y += w.cfg.push.y * w.power * this.perk.wind;
     }
   }
 
@@ -301,13 +306,13 @@ export class EntityWorld {
       }
     }
     for (const k of this.keys) {
-      if (k.taken || !near(pos, k.cfg.pos, PICKUP_R)) continue;
+      if (k.taken || !near(pos, k.cfg.pos, PICKUP_R + this.perk.magnet)) continue;
       k.taken = true;
       for (const g of this.gates) if (g.cfg.keyId === k.cfg.id) g.open = true;
       out.push({ kind: 'key', id: k.cfg.id, at: k.cfg.pos });
     }
     for (const s of this.stars) {
-      if (s.taken || !near(pos, s.cfg.pos, PICKUP_R)) continue;
+      if (s.taken || !near(pos, s.cfg.pos, PICKUP_R + this.perk.magnet)) continue;
       s.taken = true;
       out.push({ kind: 'star', id: s.cfg.id, at: s.cfg.pos });
     }
@@ -349,6 +354,9 @@ export class EntityWorld {
       }
     }
 
+    const inLava = !airborne && this.tides.some((td) => td.phase === 'active' && inRect(pos.x, pos.y, td.cfg.from, td.cfg.to, TIDE_MARGIN));
+    this.lavaSince = inLava ? (this.lavaSince ?? this.clock) : null;
+
     if (airborne) return; // the blink passes over saws, spikes, beams and bumpers
 
     for (const s of this.saws) {
@@ -363,11 +371,9 @@ export class EntityWorld {
         return;
       }
     }
-    for (const td of this.tides) {
-      if (td.phase === 'active' && inRect(pos.x, pos.y, td.cfg.from, td.cfg.to, TIDE_MARGIN)) {
-        out.push({ kind: 'death', cause: 'lava' });
-        return;
-      }
+    if (this.lavaSince !== null && this.clock - this.lavaSince >= this.perk.lavaGrace) {
+      out.push({ kind: 'death', cause: 'lava' });
+      return;
     }
     for (const l of this.lasers) {
       if (near(pos, l.cfg.pivot, HITBOX_R + LASER_HUB_R)) {
@@ -433,6 +439,7 @@ export class EntityWorld {
   /** Respawn at `cp`: revert unbanked pickups, re-arm the segment's avalanche, refill crystals. */
   resetToCheckpoint(cp: CheckpointDef): void {
     if (this.rewindOnRespawn) this.clock = 0;
+    this.lavaSince = null;
     for (const k of this.keys) k.taken = this.committedKeys.has(k.cfg.id);
     for (const g of this.gates) {
       g.open = this.committedKeys.has(g.cfg.keyId);

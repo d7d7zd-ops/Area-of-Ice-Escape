@@ -2,19 +2,21 @@
  * Headless mechanics tests: drives LevelManager + PlayerPhysics exactly like Game.update does
  * (minus rendering) and asserts each terrain / entity behaves per spec.
  */
-import { CRACK_DELAY, FIXED_DT, ICE_SPEED, NITRO_SPEED, HOP_COOLDOWN } from '../src/config/constants';
+import { CRACK_DELAY, FIXED_DT, ICE_SPEED, NITRO_SPEED, HOP_COOLDOWN, HOP_DASH_TIME } from '../src/config/constants';
 import { simStep, type SimEvent } from '../src/engine/SimCore';
 import { LevelManager } from '../src/level/LevelManager';
 import { validateLevel } from '../src/level/LevelValidator';
 import { GhostRecorder, ghostCodec } from '../src/level/GhostRecorder';
 import { generateDaily, utcDateKey } from '../src/level/DailyGenerator';
-import { Assist, SHIELD_DEATHS, SKIP_DEATHS } from '../src/level/Assist';
+import { Assist, SKIP_DEATHS } from '../src/level/Assist';
 import { solveLevel } from '../src/level/Bot';
 import { GENERATED_IDS, WORLDS, getLevel, levelLabel, parOf } from '../src/level/campaign/worlds';
 import { FROST_LEVELS, FrostEnergy, gradeFor } from '../src/level/FrostEnergy';
 import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson, type Tip } from '../src/level/levels/practice';
 import { Camera } from '../src/engine/Camera';
 import { nitroFlow } from '../src/level/NitroFlow';
+import { NO_PERK, PERKS } from '../src/config/perks';
+import { SKINS, type SkinId } from '../src/config/cosmetics';
 import { medalsFor, Progress } from '../src/level/Progress';
 import { GridBuilder } from '../src/level/levels/builder';
 import { TileType, type EntityConfig, type LevelData } from '../src/level/types';
@@ -338,11 +340,11 @@ const sim = (level: LevelData): Sim => {
   const s = sim(lane(TileType.Ice, [{ type: 'saw', waypoints: [{ x: 14, y: 10 }, { x: 14, y: 10.01 }], speed: 0.01, radius: 0.45 }]));
   const a = new Assist();
   const die = (n: number): void => { for (let i = 0; i < n; i++) { s.lv.registerDeath(); a.onDeath(s.lv); } };
-  die(SHIELD_DEATHS);
+  die(NO_PERK.shieldDeaths);
   check('assist: nothing outside the campaign', !a.shield);
   s.lv.restart();
   a.enabled = true;
-  die(SHIELD_DEATHS - 1);
+  die(NO_PERK.shieldDeaths - 1);
   check('assist: no shield before the 5th death', !a.shield);
   die(1);
   check('assist: shield on the 5th death at a checkpoint', a.shield && !a.canSkip(s.lv));
@@ -362,7 +364,7 @@ const sim = (level: LevelData): Sim => {
   check('assist: brief immunity carries past the saw', go(1.2) === null && s.p.pos.x > 15.5);
   a.shield = true;
   check('assist: an avalanche ignores the shield', !a.rescue(s.p, 'avalanche') && a.shield);
-  die(SKIP_DEATHS - SHIELD_DEATHS);
+  die(SKIP_DEATHS - NO_PERK.shieldDeaths);
   check('assist: skip offered after 10 deaths', a.canSkip(s.lv));
   check('assist: a skipped run earns Bronze only', medalsFor(s.lv.level, 1, 0, 3, true).join() === 'bronze');
 
@@ -536,6 +538,66 @@ const sim = (level: LevelData): Sim => {
     ok.push(clear(base + 15).unlockedSkins.includes(id));
   });
   check('friends: each finished world unlocks its own', ok.length === 8 && ok.every(Boolean), ok.join());
+}
+
+// ---- Character perks ----
+{
+  const withPerk = (level: LevelData, id: SkinId): Sim => {
+    const s = sim(level);
+    s.p.perk = PERKS[id];
+    s.lv.setPerk(PERKS[id]);
+    s.p.reset(level.spawn);
+    return s;
+  };
+  const both = (level: LevelData, id: SkinId, go: (s: Sim) => number): [number, number] => [go(sim(level)), go(withPerk(level, id))];
+  const show = (v: [number, number]): string => v.map((x) => x.toFixed(2)).join(' → ');
+
+  const offEdge = lane(TileType.Ice);
+  const fall = both(offEdge, 'black-cat', (s) => { s.run(1); s.run(6, { targetAngle: Math.PI / 2 }); return s.lv.time; });
+  check('perk cat: falls later', fall[1] - fall[0] > 0.04, show(fall));
+  const turned = both(lane(TileType.Ice), 'penguin', (s) => { s.run(1); s.run(0.3, { targetAngle: 3 }); return s.p.heading; });
+  check('perk penguin: turns tighter', turned[1] > turned[0] * 1.08, show(turned));
+  const gust: EntityConfig = { type: 'wind', from: { x: 5, y: 0 }, to: { x: 39, y: 20 }, push: { x: 0, y: 2 }, cycleTime: 9, blowTime: 8, telegraphTime: 0.1 };
+  const blown = both(lane(TileType.Ice, [gust]), 'frost-cube', (s) => { s.run(1.2); return s.p.pos.y - 10; });
+  check('perk scarf: wind pushes half', Math.abs(blown[1] / blown[0] - 0.5) < 0.05, show(blown));
+  const crack = both(lane(TileType.CrackedIce), 'seal', (s) => { s.run(1.6); const k = [...s.lv.cracks.values()].filter((c) => c.phase === 'cracking').length; return k; });
+  check('perk seal: thin ice holds longer', crack[1] > crack[0], show(crack));
+  const hopLane = { ...lane(TileType.Ice), unlockHop: true };
+  const charge = both(hopLane, 'cyber-skater', (s) => { s.run(1); s.run(FIXED_DT, { hop: true }); return s.p.hopCooldown; });
+  check('perk neon: hop recharges faster', Math.abs(charge[1] - charge[0] * 0.8) < 0.01, show(charge));
+  const reach = both(hopLane, 'frog', (s) => { s.run(1); const x = s.p.pos.x; s.run(HOP_DASH_TIME, { hop: true }); s.run(FIXED_DT); return s.p.pos.x - x; });
+  check('perk frog: hops farther', reach[1] - reach[0] > 0.2, show(reach));
+  const flood = (seconds: number): EntityConfig => ({ type: 'tide', from: { x: 12, y: 0 }, to: { x: 12 + ICE_SPEED * seconds, y: 20 }, cycleTime: 9, activeDuration: 8, telegraphTime: 0.1 });
+  const burnt = [flood(0.3), flood(0.8)].map((e) => { const s = withPerk(lane(TileType.Ice, [e]), 'lava-core'); s.run(3.5); return s.deaths.length; });
+  check('perk ember: crosses a short burn, not a long one', burnt.join() === '0,1', burnt.join());
+  const star: EntityConfig = { type: 'star', id: 0, pos: { x: 12, y: 11.2 } };
+  const got = both(lane(TileType.Ice, [star]), 'golden-crown', (s) => { s.run(2.5); return s.lv.world.starsTaken; });
+  check('perk crown: picks up from farther', got.join() === '0,1', got.join());
+
+  const a = new Assist();
+  a.enabled = true;
+  a.perk = PERKS.capybara;
+  a.reset();
+  const calm = sim(lane(TileType.Ice));
+  for (let i = 0; i < 3; i++) { calm.lv.registerDeath(); a.onDeath(calm.lv); }
+  check('perk capybara: shield after 3 deaths', a.shield);
+  const w = new Assist();
+  w.perk = PERKS.sheep;
+  w.reset();
+  const sh = sim(lane(TileType.Ice));
+  for (let i = 0; i < 120; i++) { sh.run(FIXED_DT); w.update(sh.lv, sh.p, FIXED_DT); }
+  const fell = w.rescue(sh.p, 'fall');
+  const first = w.rescue(sh.p, 'saw');
+  sh.p.spawnHold = false;
+  for (let i = 0; i < 60; i++) { sh.run(FIXED_DT); w.update(sh.lv, sh.p, FIXED_DT); }
+  const second = w.rescue(sh.p, 'saw');
+  w.reset(true);
+  const carried = w.cushion;
+  w.reset();
+  check('perk sheep: one saw hit per run, falls not covered', !fell && first && !second && !carried && w.cushion);
+
+  const p = new Progress();
+  check('skins: a new player owns only the black cat', new Set(SKINS.map((s) => s.unlock.kind === 'free')).size === 2 && SKINS.filter((s) => s.unlock.kind === 'free').length === 1 && SKINS.every((s) => PERKS[s.id].text) && p.skin === 'black-cat');
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');

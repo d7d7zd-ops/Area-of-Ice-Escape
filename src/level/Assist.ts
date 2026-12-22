@@ -1,11 +1,11 @@
+import { NO_PERK, type Perk } from '../config/perks';
 import type { DeathCause } from '../engine/SimCore';
 import { gridTileAt } from '../physics/Collision';
 import type { PlayerPhysics } from '../physics/PlayerPhysics';
 import type { LevelManager } from './LevelManager';
 import { TileType, type Vec2 } from './types';
 
-/** Deaths at one checkpoint that grant a Frost Shield / offer to skip the section. */
-export const SHIELD_DEATHS = 5;
+/** Deaths at one checkpoint that offer to skip the section (the shield's count is a perk value). */
 export const SKIP_DEATHS = 10;
 /** Seconds of saw / spike / laser / lava immunity after a rescue, counted from the first move. */
 export const RESCUE_IMMUNITY = 1.2;
@@ -22,6 +22,9 @@ export class Assist {
   /** Only campaign runs offer help. */
   enabled = false;
   shield = false;
+  perk: Perk = NO_PERK;
+  /** Woolly cushion still unused: takes one saw or spike hit, in any mode. */
+  cushion = false;
   /** A section was skipped: the run earns Bronze only and sets no records. */
   skipped = false;
   immunity = 0;
@@ -29,7 +32,8 @@ export class Assist {
   private acc = 0;
 
   /** New run. */
-  reset(): void {
+  reset(keepCushion = false): void {
+    this.cushion = this.perk.cushion && (!keepCushion || this.cushion);
     this.shield = false;
     this.skipped = false;
     this.clearSpots();
@@ -43,7 +47,7 @@ export class Assist {
   }
 
   onDeath(lv: LevelManager): void {
-    if (this.enabled && lv.deathsAtCheckpoint === SHIELD_DEATHS) this.shield = true;
+    if (this.enabled && lv.deathsAtCheckpoint === this.perk.shieldDeaths) this.shield = true;
   }
 
   canSkip(lv: LevelManager): boolean {
@@ -68,15 +72,17 @@ export class Assist {
   }
 
   /**
-   * Spend the shield on a death. Returns false (and keeps the shield) when it cannot help: an
+   * Spend the cushion or the shield on a death. Returns false (and keeps the shield) when it cannot help: an
    * avalanche would only catch the skater again.
    */
   rescue(p: PlayerPhysics, cause: DeathCause): boolean {
-    if (!this.shield || cause === 'avalanche') return false;
+    const wool = this.cushion && (cause === 'saw' || cause === 'spike');
+    if (!wool && (!this.shield || cause === 'avalanche')) return false;
     const back = Math.round(REWIND / SAMPLE);
     const spot = this.spots[Math.max(0, this.spots.length - back)];
     if (!spot) return false;
-    this.shield = false;
+    if (wool) this.cushion = false;
+    else this.shield = false;
     p.reset({ id: -1, pos: spot.pos, facing: spot.facing });
     this.clearSpots();
     this.immunity = RESCUE_IMMUNITY;
