@@ -51,6 +51,10 @@ export interface FrameView {
     roll: number;
     /** Frost Shield bubble: 0 = none, 1 = full; flickers while immune after a rescue. */
     shield: number;
+    /** Frost Energy 0..1, or null where the level has none. */
+    frost: number | null;
+    /** Label of the touch action button. */
+    action: 'HOP' | 'RUSH';
   };
   trail: { trail: Trail; style: TrailId; now: number };
   fx: readonly FxItem[];
@@ -428,6 +432,24 @@ export class Renderer {
       }
     }
 
+    // Frost Energy: outer ring on a dark track, gold and pulsing when full.
+    if (pl.frost !== null) {
+      const full = pl.frost >= 1;
+      const fr = 0.84 + (full ? 0.04 * Math.sin(view.time * 10) : 0);
+      ctx.lineWidth = 0.13;
+      ctx.strokeStyle = 'rgba(8,20,50,0.5)';
+      ctx.beginPath();
+      ctx.arc(x, y + 0.05, fr, 0, Math.PI * 2);
+      ctx.stroke();
+      if (pl.frost > 0) {
+        ctx.lineWidth = 0.08;
+        ctx.strokeStyle = full ? '#FFE14D' : '#F2FCFF';
+        ctx.beginPath();
+        ctx.arc(x, y + 0.05, fr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pl.frost);
+        ctx.stroke();
+      }
+    }
+
     // Contact shadow
     ctx.fillStyle = 'rgba(0,20,40,0.3)';
     ctx.beginPath();
@@ -526,7 +548,9 @@ export class Renderer {
     }
     const b = view.touch.hopButton;
     if (b) {
-      const ready = view.player.hopReadiness >= 1;
+      const rush = view.player.action === 'RUSH';
+      const level = rush ? (view.player.frost ?? 0) : view.player.hopReadiness;
+      const ready = level >= 1;
       ctx.fillStyle = ready ? 'rgba(80,230,255,0.32)' : 'rgba(255,255,255,0.12)';
       ctx.beginPath();
       ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
@@ -534,13 +558,13 @@ export class Renderer {
       ctx.strokeStyle = 'rgba(255,255,255,0.6)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r - 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * view.player.hopReadiness);
+      ctx.arc(b.x, b.y, b.r - 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * level);
       ctx.stroke();
       ctx.fillStyle = '#fff';
-      ctx.font = `bold ${Math.round(b.r * 0.42)}px system-ui, sans-serif`;
+      ctx.font = `bold ${Math.round(b.r * (rush ? 0.36 : 0.42))}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('HOP', b.x, b.y + 1);
+      ctx.fillText(view.player.action, b.x, b.y + 1);
     }
   }
 

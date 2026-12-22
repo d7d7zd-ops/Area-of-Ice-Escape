@@ -51,6 +51,10 @@ export const CRACK_RESTORE = 5.0; // s until a collapsed tile reforms
 export const BUMPER_IMPULSE = 1.15; // speed multiplier after a bounce
 export const BUMPER_HOLD = 0.25; // s at full impulse before decaying
 
+// ---- Frost Rush (full Frost Energy on levels without the hop) ----
+export const RUSH_IMPULSE = 1.3; // speed multiplier
+export const RUSH_TIME = 1.3; // s at full speed before decaying
+
 // ---- Input ----
 /** Mouse must be at least this far (tiles) from the player to steer. */
 export const MOUSE_DEADZONE = 0.35;

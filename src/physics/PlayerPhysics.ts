@@ -15,6 +15,8 @@ import {
   NITRO_SPEED,
   NITRO_TURN_RATE,
   RAFT_GRIP,
+  RUSH_IMPULSE,
+  RUSH_TIME,
   SNOW_SPEED,
   SPEED_ACCEL,
 } from '../config/constants';
@@ -171,6 +173,12 @@ export class PlayerPhysics {
     this.boostMul = BUMPER_IMPULSE;
     this.speed = base * BUMPER_IMPULSE;
     this.spawnHold = false;
+  }
+
+  /** Frost Rush: a longer, stronger boost along the current course. */
+  rush(): void {
+    this.boostT = BUMPER_HOLD - RUSH_TIME;
+    this.boostMul = RUSH_IMPULSE;
   }
 
   step(dt: number, input: SteerInput, terrain: Terrain): void {

@@ -5,6 +5,7 @@ import { SHIELD_DEATHS, SKIP_DEATHS } from '../level/Assist';
 import { solveLevel } from '../level/Bot';
 import { STORY, WORLDS, getLevel, levelLabel, nextLevelId, parOf, worldOf, type WorldDef } from '../level/campaign/worlds';
 import type { DailyChallenge } from '../level/DailyGenerator';
+import { FROST_LEVELS, gradeFor } from '../level/FrostEnergy';
 import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson } from '../level/levels/practice';
 import { MEDAL_ORDER, bestMedal, ruleLabel, type Medal, type Mode, type Progress, type RunOutcome } from '../level/Progress';
 import type { LevelData } from '../level/types';
@@ -62,6 +63,8 @@ export interface UIDeps {
   progress: Progress;
   daily: () => DailyChallenge;
   touch: boolean;
+  /** Dev flag: Frost Energy on every campaign level. */
+  frostEverywhere?: boolean;
 }
 
 /**
@@ -76,6 +79,7 @@ export class UIManager {
   private readonly hudTime: HTMLElement;
   private readonly hudPar: HTMLElement;
   private readonly skipBtn: HTMLButtonElement;
+  private readonly hudStyle: HTMLElement;
   private readonly hudStars: HTMLElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly layer: HTMLElement;
@@ -105,7 +109,8 @@ export class UIManager {
     this.hudPar = h('span', 'par');
     timeBadge.append(this.hudTime, this.hudPar);
     this.hudStars = h('div', 'badge');
-    left.append(this.hudLvl, this.hudDeaths, timeBadge, this.hudStars);
+    this.hudStyle = h('div', 'badge style hidden');
+    left.append(this.hudLvl, this.hudDeaths, timeBadge, this.hudStars, this.hudStyle);
     const right = h('div', 'hud-right');
     this.muteBtn = this.iconBtn(sound.muted ? ICONS.muted : ICONS.sound, 'Sound', () => this.toggleMute());
     right.append(this.muteBtn, this.iconBtn(ICONS.pause, 'Pause', () => this.openPause()), this.iconBtn(ICONS.restart, 'Restart (R)', () => this.restart()));
@@ -126,6 +131,12 @@ export class UIManager {
       if (!d.progress.firstTime('raft')) return;
       const touch = g.input.mode === 'touch';
       this.toast(touch ? 'On a raft: <b>let go</b> to circle the deck — drag off it to leave' : 'On a raft: keep the <b>cursor on the raft</b> to circle — point off it to leave', 5000);
+    };
+    g.onFrostFull = () => {
+      if (!d.progress.firstTime('frost-full')) return;
+      const act = g.player.hopUnlocked ? 'an <b>extra hop</b>' : 'a <b>speed rush</b>';
+      const press = g.input.mode === 'touch' ? `Tap <b>${g.player.hopUnlocked ? 'HOP' : 'RUSH'}</b>` : 'Press <b>Space</b>';
+      this.toast(`Frost Energy full! ${press} for ${act}`, 4500);
     };
     g.onMetaKey = (k) => {
       if (k === 'mute') this.toggleMute();
@@ -227,7 +238,8 @@ export class UIManager {
     }
     const L = getLevel(id);
     this.session = { kind: 'campaign', id, mode };
-    this.begin(L.data, mode === 'hard' ? { timeScale: L.hardScale, ghostKey: `L${id}h`, assist: true } : { ghostKey: `L${id}`, assist: true });
+    const frost = this.d.frostEverywhere || FROST_LEVELS.includes(id);
+    this.begin(L.data, mode === 'hard' ? { timeScale: L.hardScale, ghostKey: `L${id}h`, assist: true, frost } : { ghostKey: `L${id}`, assist: true, frost });
     const touch = this.d.game.input.mode === 'touch';
     if (mode === 'hard') this.toast(`<b>HARD MODE</b> · everything ×${L.hardScale.toFixed(1)} speed`, 2600);
     if (id === 101 && p.firstTime('controls')) {
@@ -237,9 +249,12 @@ export class UIManager {
       this.toast('Tip: turn your phone <b>sideways</b> to see further ahead', 4500);
     }
     if (mode === 'normal') {
+      const tips: string[] = [];
       for (const t of mechanicsIn(L.data).tips) {
-        if (!p.record(TIPS[t].intro).cleared && p.firstTime(`tip-${t}`)) this.toast(TIPS[t].text, 5000);
+        if (!p.record(TIPS[t].intro).cleared && p.firstTime(`tip-${t}`)) tips.push(TIPS[t].text);
       }
+      if (frost && p.firstTime('tip-frost')) tips.push('<b>Frost Energy:</b> ride the edge, drift and slip past danger to fill your ring');
+      if (tips.length) this.toast(tips.join('<br/>'), 4000 + 1500 * tips.length);
     }
   }
 
@@ -321,7 +336,7 @@ export class UIManager {
     this.begin(L.data, { ghostKey: '__demo' });
   }
 
-  private begin(level: LevelData, opts: { timeScale?: number; ghostKey?: string; assist?: boolean }): void {
+  private begin(level: LevelData, opts: { timeScale?: number; ghostKey?: string; assist?: boolean; frost?: boolean }): void {
     const g = this.d.game;
     g.stopDemo();
     g.skin = this.d.progress.skin;
@@ -512,7 +527,7 @@ export class UIManager {
   }
 
   // ================================================================ results
-  private onCleared(r: { time: number; deaths: number; starIds: number[]; newBest: boolean; skipped: boolean }): void {
+  private onCleared(r: { time: number; deaths: number; starIds: number[]; newBest: boolean; skipped: boolean; style: number | null }): void {
     const s = this.session;
     if (!s) return;
     sdk.gameplayStop();
@@ -540,9 +555,10 @@ export class UIManager {
       return;
     }
     const L = getLevel(s.id);
-    const out = this.d.progress.finishRun({ level: L.data, time: r.time, deaths: r.deaths, starIds: r.starIds, mode: s.mode, skipped: r.skipped });
+    const prevStyle = this.d.progress.record(s.id, s.mode).style ?? 0;
+    const out = this.d.progress.finishRun({ level: L.data, time: r.time, deaths: r.deaths, starIds: r.starIds, mode: s.mode, skipped: r.skipped, ...(r.style !== null ? { style: r.style } : {}) });
     if ((out.firstClear && s.id % 100 === 15) || out.newMedals.includes('platinum')) sdk.happytime();
-    this.showResults(L.data, s.mode, r, out);
+    this.showResults(L.data, s.mode, r, out, prevStyle);
   }
 
   private onDeath(_cause: DeathCause): void {
@@ -565,7 +581,7 @@ export class UIManager {
     }, 450);
   }
 
-  private showResults(lv: LevelData, mode: Mode, r: { time: number; deaths: number; starIds: number[]; skipped: boolean }, out: RunOutcome): void {
+  private showResults(lv: LevelData, mode: Mode, r: { time: number; deaths: number; starIds: number[]; skipped: boolean; style: number | null }, out: RunOutcome, prevStyle: number): void {
     const id = lv.id;
     const w = Math.floor(id / 100);
     const n = id % 100;
@@ -587,6 +603,8 @@ export class UIManager {
     if (unlocks.length) notes.push(`Unlocked: ${unlocks.join(', ')}!`);
     if (mode === 'normal' && out.firstClear && p.isWorldMastered(w) && this.justMastered(w)) notes.push(`World ${w} complete — <b>Hard</b> and <b>One Life</b> unlocked!`);
     if (worldDone && mode === 'normal' && w < 4) notes.push(`<b>${WORLDS[w]!.name}</b> unlocked!`);
+    const grade = r.style === null || r.skipped ? null : gradeFor(id, r.style, r.time, lv.parTime);
+    const styleRow = grade === null ? '' : `<div class="style-row">Style <b class="grade g-${grade}">${grade}</b> ${r.style}${r.style! > prevStyle ? ' <span class="pb">BEST</span>' : ` · best ${prevStyle}`}</div>`;
     const nextLabel = nextId === null ? null : Math.floor(nextId / 100) !== w ? 'Next World' : 'Next Level';
     const el = h('div', 'screen dim');
     el.innerHTML = `
@@ -603,6 +621,7 @@ export class UIManager {
           <div class="stat"><div class="k">Stars</div><div class="v">${starsHtml(r.starIds.length)}</div></div>
         </div>
         <div>${out.newBestTime ? `Personal best <span class="pb">NEW PB!</span>` : `Personal best ${fmt(out.previousBest)}`}</div>
+        ${styleRow}
         <ul class="criteria">${crit.map(([m, t]) => `<li class="${out.earned.includes(m) ? 'ok' : ''}">${medalEl(m)} ${t}</li>`).join('')}</ul>
         ${notes.map((x) => `<div class="unlock-note">${x}</div>`).join('')}
         <div class="col">
@@ -1013,6 +1032,9 @@ export class UIManager {
     const par = ses?.kind === 'onelife' || ses?.kind === 'practice' || s.skipped ? '' : `${ses?.kind === 'daily' ? 'PAR' : 'GOLD'} ${fmt(s.par)}`;
     if (this.hudPar.textContent !== par) this.hudPar.textContent = par;
     this.hudPar.classList.toggle('missed', s.time > s.par);
+    const style = s.style === null || s.skipped ? '' : `STYLE ${s.style}${s.combo > 1 ? ` ×${s.combo}` : ''}`;
+    if (this.hudStyle.textContent !== style) this.hudStyle.textContent = style;
+    this.hudStyle.classList.toggle('hidden', !style);
     const practice = ses?.kind === 'practice';
     this.hudDeaths.classList.toggle('hidden', practice);
     this.hudStars.classList.toggle('hidden', practice);

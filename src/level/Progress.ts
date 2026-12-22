@@ -15,6 +15,8 @@ export interface LevelRecord {
   /** Star ids ever collected (in a cleared run). */
   stars: number[];
   plays: number;
+  /** Best Frost Energy style score (trial levels only). */
+  style?: number;
 }
 
 export type Mode = 'normal' | 'hard';
@@ -51,6 +53,8 @@ export interface RunResult {
   mode?: Mode;
   /** A section was skipped: Bronze only, no best time. */
   skipped?: boolean;
+  /** Style points, on levels with Frost Energy. */
+  style?: number;
 }
 
 export interface RunOutcome {
@@ -212,6 +216,7 @@ export class Progress {
     const previousBest = rec.bestTime;
     const newBestTime = !r.skipped && (previousBest === null || r.time < previousBest);
     rec.cleared = true;
+    if (r.style !== undefined && !r.skipped) rec.style = Math.max(rec.style ?? 0, r.style);
     rec.plays++;
     rec.bestTime = newBestTime ? r.time : previousBest;
     if (!r.skipped) rec.bestDeaths = rec.bestDeaths === null ? r.deaths : Math.min(rec.bestDeaths, r.deaths);

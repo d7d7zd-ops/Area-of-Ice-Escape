@@ -11,6 +11,7 @@ import { generateDaily, utcDateKey } from '../src/level/DailyGenerator';
 import { Assist, SHIELD_DEATHS, SKIP_DEATHS } from '../src/level/Assist';
 import { solveLevel } from '../src/level/Bot';
 import { WORLDS, getLevel, levelLabel, parOf } from '../src/level/campaign/worlds';
+import { FROST_LEVELS, FrostEnergy, gradeFor } from '../src/level/FrostEnergy';
 import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson, type Tip } from '../src/level/levels/practice';
 import { Camera } from '../src/engine/Camera';
 import { nitroFlow } from '../src/level/NitroFlow';
@@ -411,6 +412,64 @@ const sim = (level: LevelData): Sim => {
   };
   const r = ([[1280, 720], [390, 844], [844, 390]] as const).map(([w, h]) => `${w}×${h}: ice ${ahead(w, h, ICE_SPEED).toFixed(2)}s nitro ${ahead(w, h, NITRO_SPEED).toFixed(2)}s`);
   check('camera: a portrait phone sees at least 1.2 s ahead on nitro', ahead(390, 844, NITRO_SPEED) >= 1.2, r.join(', '));
+}
+
+// ---- Frost Energy ----
+{
+  const still: SteerInput = { targetAngle: 0, turnAxis: 0, forward: false, hop: false, hopFromForward: false, intent: true };
+  const ride = (level: LevelData, y: number, sec: number, input: (i: number) => Partial<SteerInput> = () => ({})): { f: FrostEnergy; s: Sim; moves: string[]; died: boolean } => {
+    const s = sim(level);
+    s.p.reset({ id: 0, pos: { x: 8, y }, facing: 0 });
+    const f = new FrostEnergy();
+    f.enabled = true;
+    const moves: string[] = [];
+    let died = false;
+    const ev: SimEvent[] = [];
+    for (let i = 0; i < sec * 60 && !died; i++) {
+      const inp = { ...still, ...input(i) };
+      f.spend(s.p, inp);
+      simStep(s.lv, s.p, inp, FIXED_DT, ev);
+      died = ev.some((e) => e.kind === 'death');
+      if (!died) f.update(s.lv, s.p, FIXED_DT);
+      for (const e of f.events) moves.push(e.kind === 'move' ? e.move : e.kind);
+    }
+    return { f, s, moves, died };
+  };
+  const mid = ride(lane(TileType.Ice), 10, 3);
+  check('frost: safe sliding earns nothing', mid.f.points === 0 && mid.f.energy === 0);
+  const edge = ride(lane(TileType.Ice), 12.6, 2);
+  check('frost: skimming the edge charges', edge.moves.join() === 'skim' && edge.f.energy > 0.5 && !edge.died, `energy ${edge.f.energy.toFixed(2)}`);
+  const saw = (y: number): EntityConfig => ({ type: 'saw', waypoints: [{ x: 14, y }, { x: 14, y: y + 0.01 }], speed: 0.01, radius: 0.45 });
+  const gr = ride(lane(TileType.Ice, [saw(9)]), 10, 2.5);
+  check('frost: grazing a saw pays once', gr.moves.join() === 'graze' && !gr.died, gr.moves.join());
+  const circle = ride(lane(TileType.Ice), 10, 8, () => ({ targetAngle: null, turnAxis: 1 }));
+  check('frost: circling on the spot cannot fill the meter', !circle.died && circle.f.energy < 0.35, `energy ${circle.f.energy.toFixed(2)}`);
+
+  const fill = (hop: boolean): ReturnType<typeof ride> => {
+    const r = ride({ ...lane(TileType.Ice), unlockHop: hop }, 10, 1);
+    r.f.energy = 1;
+    return r;
+  };
+  const a = fill(false);
+  const before = a.s.p.speed;
+  const used = a.f.spend(a.s.p, { ...still, hop: true });
+  a.s.run(0.5);
+  check('frost: a full meter gives a rush without the hop', used === 'rush' && a.s.p.speed > before * 1.25 && a.f.energy === 0, `v ${before.toFixed(1)} → ${a.s.p.speed.toFixed(1)}`);
+  a.s.run(2);
+  check('frost: the rush wears off', Math.abs(a.s.p.speed - ICE_SPEED) < 0.01);
+  const b = fill(true);
+  check('frost: a ready hop does not cost energy', b.f.spend(b.s.p, { ...still, hop: true }) === null && b.f.full);
+  b.s.p.hopCooldown = HOP_COOLDOWN;
+  const x = b.s.p.pos.x;
+  const extra = b.f.spend(b.s.p, { ...still, hop: true });
+  b.s.run(0.1, { hop: true });
+  check('frost: a full meter gives an extra hop while recharging', extra === 'hop' && b.s.p.pos.x - x > 2);
+  b.f.checkpoint();
+  const kept = b.f.points;
+  b.f.energy = 0.5;
+  b.f.fail();
+  check('frost: a death empties the meter but keeps banked points', b.f.energy === 0 && b.f.points === kept);
+  check('frost: trial levels exist and grades are ordered', FROST_LEVELS.every((id) => getLevel(id)) && FROST_LEVELS.every((id) => gradeFor(id, 0, 30, 30) === 'C' && gradeFor(id, 6100, 30, 30) === 'S' && gradeFor(id, 6100, 90, 30) !== 'S'));
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');

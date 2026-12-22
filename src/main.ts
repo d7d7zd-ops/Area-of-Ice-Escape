@@ -14,6 +14,7 @@ import { UIManager } from './ui/UIManager';
  *   ?level=N             jump straight into level N (0 = dev test lab)
  *   ?daily=1[&date=…]    jump into the Daily Drift
  *   ?auto=1              the reference bot drives (with ?level / ?daily)
+ *   ?frost=1             Frost Energy on every campaign level (trial)
  *   ?debug=1  ?hop=1     dev overlays / force-enable the hop
  */
 const params = new URLSearchParams(window.location.search);
@@ -53,7 +54,7 @@ if (capture) {
   game.restartLevel();
 } else {
   const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  const ui = new UIManager({ game, progress, daily: () => generateDaily(), touch });
+  const ui = new UIManager({ game, progress, daily: () => generateDaily(), touch, frostEverywhere: flag('frost') });
   game.loop.start();
   if (flag('daily')) {
     ui.playDaily();

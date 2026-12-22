@@ -284,3 +284,12 @@
   .screen.lesson .panel { padding: 0.5em 1em; }
   .lesson-text { margin-bottom: 0.5em; }
 }
+
+/* ---------------------------------------------------------------- Frost Energy */
+.badge.style { color: var(--cyan-hi); }
+.style-row { margin-top: 0.4em; font-variant-numeric: tabular-nums; }
+.grade { font-size: 1.5em; font-weight: 900; margin: 0 0.15em; }
+.grade.g-S { color: var(--gold); text-shadow: 0 0 14px rgba(255, 212, 0, 0.7); }
+.grade.g-A { color: var(--cyan); }
+.grade.g-B { color: #c3b4ff; }
+.grade.g-C { color: #b9c4d2; }

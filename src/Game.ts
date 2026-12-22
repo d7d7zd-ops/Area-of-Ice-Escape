@@ -8,6 +8,7 @@ import { InputManager, type MetaKey } from './engine/InputManager';
 import { easeOutBack, lerp } from './engine/MathUtil';
 import { simStep, type DeathCause, type SimEvent } from './engine/SimCore';
 import { Assist } from './level/Assist';
+import { FrostEnergy, type FrostMove } from './level/FrostEnergy';
 import { Bot, type BotRoute } from './level/Bot';
 import { GhostRecorder } from './level/GhostRecorder';
 import { LevelManager } from './level/LevelManager';
@@ -25,7 +26,11 @@ export interface LoadOptions {
   ghostKey?: string;
   /** Offer the Frost Shield and section skip to a stuck player. */
   assist?: boolean;
+  /** Frost Energy trial. */
+  frost?: boolean;
 }
+
+const MOVE_TEXT: Record<FrostMove, string> = { skim: 'EDGE', drift: 'DRIFT', graze: 'CLOSE!' };
 
 export interface GameOptions {
   capture: boolean;
@@ -45,6 +50,7 @@ export class Game {
   readonly levels = new LevelManager();
   readonly player = new PlayerPhysics();
   readonly assist = new Assist();
+  readonly frost = new FrostEnergy();
   readonly particles = new ParticleSystem(700);
   private readonly renderer: Renderer;
 
@@ -77,7 +83,7 @@ export class Game {
   skin: SkinId = 'black-cat';
   trailStyle: TrailId = 'ice-mist';
   /** UI hooks. */
-  onCleared: ((r: { time: number; deaths: number; starIds: number[]; newBest: boolean; skipped: boolean }) => void) | null = null;
+  onCleared: ((r: { time: number; deaths: number; starIds: number[]; newBest: boolean; skipped: boolean; style: number | null }) => void) | null = null;
   onDeath: ((cause: DeathCause) => void) | null = null;
   onMetaKey: ((k: MetaKey) => void) | null = null;
   /** Called every rendered frame (HUD refresh). */
@@ -87,6 +93,8 @@ export class Game {
   /** Attract-mode demo: silent autopilot; `onDemoEnd` fires when the run ends. */
   demo = false;
   onDemoEnd: (() => void) | null = null;
+  /** Fires each time Frost Energy fills up. */
+  onFrostFull: (() => void) | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -119,7 +127,8 @@ export class Game {
     this.ghostEnabled = opts.ghostKey !== '__demo';
     this.assist.enabled = !!opts.assist;
     this.player.hopUnlocked = level.unlockHop || this.opts.forceHop;
-    this.input.hopEnabled = this.player.hopUnlocked;
+    this.frost.enabled = !!opts.frost;
+    this.input.hopEnabled = this.player.hopUnlocked || this.frost.enabled;
     this.restartLevel();
   }
 
@@ -128,6 +137,7 @@ export class Game {
     if (this.autopilot) this.autopilot.bot = new Bot(this.autopilot.route, this.autopilot.waits);
     this.levels.restart();
     this.assist.reset();
+    this.frost.reset();
     this.ghost.reset();
     this.newBest = false;
     this.clearedSent = false;
@@ -232,6 +242,7 @@ export class Game {
             starIds: lv.world.stars.filter((s) => s.taken).map((s) => s.cfg.id),
             newBest: this.newBest,
             skipped: this.assist.skipped,
+            style: this.frost.enabled ? this.frost.points : null,
           });
       }
       lv.tick(dt, false);
@@ -247,6 +258,8 @@ export class Game {
 
     const steer = this.resolveInput();
     const p = this.player;
+    const spent = this.frost.spend(p, steer);
+    if (spent) this.onFrostSpent(spent);
     simStep(lv, p, steer, dt, this.events);
     this.assist.update(lv, p, dt);
     if (this.ghostEnabled && (lv.timerRunning || this.events.some((e) => e.kind === 'finish'))) this.ghost.record(p.pos.x, p.pos.y, p.heading, true);
@@ -297,6 +310,7 @@ export class Game {
           this.addFx('text', ev.at.x, ev.at.y, '#FFE14D', 1.0, '+★', 0.6);
           break;
         case 'checkpoint':
+          this.frost.checkpoint();
           sound.checkpoint();
           this.particles.puff(p.pos.x, p.pos.y, 14, '#33E1FF', 3);
           this.addFx('ring', ev.cp.pos.x, ev.cp.pos.y, '#33E1FF', 0.6, undefined, 2.2);
@@ -315,6 +329,7 @@ export class Game {
       }
     }
 
+    this.updateFrost(dt);
     if (p.moving && !p.airborne) this.trail.push(p.pos, this.simTime);
     this.trail.prune(this.simTime);
     if (this.hopFlash > 0) this.hopFlash = Math.max(0, this.hopFlash - dt * 3.5);
@@ -440,6 +455,7 @@ export class Game {
   /** The Frost Shield took the hit: burst the bubble and wait for the player to steer again. */
   private onRescued(): void {
     const { x, y } = this.player.pos;
+    this.frost.interrupt();
     this.curl = 0;
     this.trail.cut();
     this.input.flush();
@@ -449,6 +465,41 @@ export class Game {
     this.particles.burstShards(x, y, ['#DFFBFF', '#8FF6FF', '#FFFFFF'], 12);
     this.addFx('ring', x, y, '#BFF6FF', 0.6, undefined, 1.8);
     this.addFx('text', x, y, '#BFF6FF', 1.1, 'SAVED!', 0.5);
+  }
+
+  /** Charge Frost Energy and show what earned it. */
+  private updateFrost(dt: number): void {
+    const f = this.frost;
+    if (!f.enabled || this.levels.state === 'cleared') return;
+    const p = this.player;
+    f.update(this.levels, p, dt);
+    if (f.skimSide && Math.random() < dt * 45) {
+      const a = p.velDir + (f.skimSide * Math.PI) / 2;
+      const nx = Math.cos(a);
+      const ny = Math.sin(a);
+      this.particles.chips(p.pos.x + nx * 0.45, p.pos.y + ny * 0.45, nx, ny, '#DFFBFF');
+    }
+    for (const e of f.events) {
+      if (e.kind === 'full') {
+        sound.frostFull();
+        this.addFx('ring', p.pos.x, p.pos.y, '#FFE14D', 0.5, undefined, 1.6);
+        this.onFrostFull?.();
+      } else {
+        sound.chain(e.combo);
+        const text = MOVE_TEXT[e.move] + (e.combo > 1 ? ` ×${e.combo}` : '');
+        this.addFx('text', e.at.x, e.at.y, e.move === 'graze' ? '#FFE14D' : '#FFFFFF', 0.7, text, 0.36 + 0.03 * e.combo);
+      }
+    }
+  }
+
+  private onFrostSpent(kind: 'hop' | 'rush'): void {
+    const { x, y } = this.player.pos;
+    this.addFx('ring', x, y, '#FFE14D', 0.45, undefined, 2);
+    this.particles.burstShards(x, y, ['#FFE14D', '#FFFFFF', '#8FF6FF'], 8);
+    if (kind === 'rush') {
+      sound.rush();
+      this.addFx('text', x, y, '#FFE14D', 0.9, 'RUSH!', 0.55);
+    }
   }
 
   /** Move on to the next checkpoint, or clear the level when stuck on its last section. */
@@ -483,6 +534,7 @@ export class Game {
     this.particles.burstShards(p.pos.x, p.pos.y, shards, n);
     lv.registerDeath();
     this.assist.onDeath(lv);
+    this.frost.fail();
     sound.crash();
     sound.stopContinuous();
     lv.state = 'dying';
@@ -541,6 +593,8 @@ export class Game {
         curl: this.curl,
         roll: this.roll,
         shield: this.assist.shield ? 1 : this.assist.immunity > 0 ? 0.35 + 0.35 * Math.sin(this.simTime * 24) : 0,
+        frost: this.frost.enabled ? this.frost.energy : null,
+        action: p.hopUnlocked ? 'HOP' : 'RUSH',
         skin: this.skin,
       },
       trail: { trail: this.trail, style: this.trailStyle, now: this.simTime },
@@ -550,7 +604,7 @@ export class Game {
       ghost: this.ghostView(),
       hud: { level: lv.level.id, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, show: false },
       touch: {
-        hopButton: touch && p.hopUnlocked ? this.input.hopButton : null,
+        hopButton: touch && this.input.hopEnabled ? this.input.hopButton : null,
         stick: touch ? this.input.stick : null,
       },
       overlay: null,
@@ -567,9 +621,9 @@ export class Game {
   }
 
   /** Snapshot for the DOM HUD. */
-  get hud(): { id: number; name: string; deaths: number; time: number; stars: number; starsTotal: number; par: number; canSkip: boolean; skipped: boolean } {
+  get hud(): { id: number; name: string; deaths: number; time: number; stars: number; starsTotal: number; par: number; canSkip: boolean; skipped: boolean; style: number | null; combo: number } {
     const lv = this.levels;
-    return { id: lv.level.id, name: lv.level.name, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, starsTotal: lv.world.stars.length, par: lv.level.parTime, canSkip: this.assist.canSkip(lv), skipped: this.assist.skipped };
+    return { id: lv.level.id, name: lv.level.name, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, starsTotal: lv.world.stars.length, par: lv.level.parTime, canSkip: this.assist.canSkip(lv), skipped: this.assist.skipped, style: this.frost.enabled ? this.frost.points : null, combo: this.frost.combo };
   }
 }
 

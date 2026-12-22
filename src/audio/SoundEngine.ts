@@ -313,6 +313,24 @@ export class SoundEngine {
     this.tone(261.63, 1.1, { type: 'triangle', gain: 0.15, delay: 0.27 });
   }
 
+  /** Frost Energy move: one step up a pentatonic scale per link of the chain. */
+  chain(combo: number): void {
+    const f = 587.33 * 2 ** ([0, 2, 4, 7, 9, 12][Math.min(5, Math.max(0, combo - 1))]! / 12);
+    this.tone(f, 0.12, { type: 'triangle', gain: 0.12 });
+    this.tone(f * 2, 0.09, { type: 'sine', gain: 0.04, delay: 0.02 });
+  }
+
+  /** Frost Energy is full. */
+  frostFull(): void {
+    [1174.66, 1760, 2349.32].forEach((f, i) => this.tone(f, 0.22, { type: 'sine', gain: 0.1, delay: i * 0.05 }));
+  }
+
+  /** Frost Rush whoosh. */
+  rush(): void {
+    this.noiseBurst(0.45, { type: 'bandpass', freq: 500, to: 3500, q: 0.8, gain: 0.35 });
+    this.tone(220, 0.35, { type: 'sawtooth', to: 880, gain: 0.07 });
+  }
+
   /** UI click. */
   click(): void {
     this.tone(900, 0.04, { type: 'square', gain: 0.05 });
