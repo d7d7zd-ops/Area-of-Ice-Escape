@@ -17,6 +17,7 @@ import { Camera } from '../src/engine/Camera';
 import { nitroFlow } from '../src/level/NitroFlow';
 import { NO_PERK, PERKS, TRAIL_PERKS, perkOf } from '../src/config/perks';
 import { SKINS, TRAILS, type SkinId } from '../src/config/cosmetics';
+import { Storage } from '../src/engine/Storage';
 import { medalsFor, Progress } from '../src/level/Progress';
 import { GridBuilder } from '../src/level/levels/builder';
 import { TileType, type EntityConfig, type LevelData } from '../src/level/types';
@@ -535,7 +536,7 @@ const sim = (level: LevelData): Sim => {
     const base = (i + 1) * 100;
     for (let n = 1; n < 15; n++) clear(base + n);
     ok.push(!p.isSkinUnlocked(id));
-    ok.push(clear(base + 15).unlockedSkins.includes(id));
+    ok.push(clear(base + 15).unlocked.skins.includes(id));
   });
   check('friends: each finished world unlocks its own', ok.length === 8 && ok.every(Boolean), ok.join());
 }
@@ -602,13 +603,42 @@ const sim = (level: LevelData): Sim => {
 
 // ---- Trails ----
 {
-  check('trails: none by default, five to earn, each with a perk', new Progress().trail === 'none' && TRAILS.length === 6 && TRAILS.filter((t) => t.unlock.kind === 'free').length === 1 && TRAILS.every((t) => t.id === 'none' || !!TRAIL_PERKS[t.id].text));
+  check('trails: none by default, nine to earn, each with a perk', new Progress().trail === 'none' && TRAILS.length === 10 && TRAILS.filter((t) => t.unlock.kind === 'free').length === 1 && TRAILS.every((t) => t.id === 'none' || !!TRAIL_PERKS[t.id].text));
   check('trails: no trail adds nothing', perkOf('frog', 'none') === PERKS.frog);
   const both = perkOf('black-cat', 'cloud');
   check('trails: character and trail add up', Math.abs(both.coyote - PERKS['black-cat'].coyote * 1.3) < 1e-9 && perkOf('golden-crown', 'rainbow').magnet > PERKS['golden-crown'].magnet && perkOf('sheep', 'snow').cushion);
   // A trail must stay weaker than the character with the same talent.
-  const pairs = [['seal', 'snow', 'crack'], ['black-cat', 'cloud', 'coyote'], ['penguin', 'water', 'turn'], ['cyber-skater', 'phantom', 'hopCooldown'], ['golden-crown', 'rainbow', 'magnet']] as const;
+  const pairs = [['seal', 'snow', 'crack'], ['black-cat', 'cloud', 'coyote'], ['penguin', 'water', 'turn'], ['cyber-skater', 'phantom', 'hopCooldown'], ['golden-crown', 'rainbow', 'magnet'], ['frost-cube', 'aurora', 'wind'], ['lava-core', 'flame', 'lavaGrace'], ['phantom-prism', 'stardust', 'airChain']] as const;
   check('trails: weaker than characters', pairs.every(([s, t, k]) => Math.abs(TRAIL_PERKS[t][k] - NO_PERK[k]) < Math.abs(PERKS[s][k] - NO_PERK[k]) * 0.5));
+}
+
+// ---- Rewards of Hard and One Life ----
+{
+  Storage.remove('save'); // earlier tests finished the campaign
+  const p = new Progress();
+  const clear = (id: number, mode: 'normal' | 'hard') => p.finishRun({ level: getLevel(id).data, time: 999, deaths: 9, starIds: [], mode }).unlocked;
+  const world = (w: number, mode: 'normal' | 'hard') => Array.from({ length: 15 }, (_, i) => clear(w * 100 + i + 1, mode)).pop()!;
+  const normal = [1, 2, 3, 4].map((w) => world(w, 'normal'));
+  check('halo: frost after all four worlds, not before', normal.map((u) => u.halos.join()).join('|') === '|||halo-frost');
+  const hard = [1, 2, 3, 4].map((w) => world(w, 'hard'));
+  check('hard: each world gives its reward', hard.map((u) => [...u.trails, ...u.skins, ...u.halos].join()).join('|') === 'aurora|flame|firefly|phantom-prism,halo-ember', hard.map((u) => [...u.trails, ...u.skins, ...u.halos].join()).join('|'));
+  const got = (w: number, n: number) => { const u = p.recordRun(w, n); return [...u.trails, ...u.skins, ...u.halos].join(); };
+  const runs = [got(1, 4), got(2, 5), got(1, 5), got(3, 15), got(1, 15), got(2, 15), got(4, 14), got(4, 15)];
+  check('one life: 5 levels, a world, all worlds', runs.join('|') === '|stardust||ghost-cat||||halo-gold', runs.join('|'));
+  check('halo: equips only when earned', p.equipHalo('halo-gold') && p.halo === 'halo-gold' );
+  Storage.remove('save');
+  check('halo: a new player has none', new Progress().halo === 'halo-none' && !new Progress().equipHalo('halo-gold'));
+
+  // Ghost Cat: a saw that just grazes others misses it.
+  const saw: EntityConfig = { type: 'saw', radius: 0.4, waypoints: [{ x: 12, y: 10 + 0.4 + 0.245 }, { x: 12, y: 10 + 0.4 + 0.245 }], speed: 1 };
+  const hits = (['black-cat', 'ghost-cat'] as const).map((id) => {
+    const s = sim(lane(TileType.Ice, [saw]));
+    s.p.perk = PERKS[id];
+    s.lv.setPerk(PERKS[id]);
+    s.run(2.5);
+    return s.deaths.length;
+  });
+  check('perk ghost: near misses', hits.join() === '1,0', hits.join());
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');

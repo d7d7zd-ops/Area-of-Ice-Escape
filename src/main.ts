@@ -29,6 +29,7 @@ const game = new Game(canvas, { capture, debug: flag('debug'), forceHop: flag('h
 const progress = new Progress();
 game.skin = progress.skin;
 game.trailStyle = progress.trail;
+game.halo = progress.halo;
 
 const fit = (): void => {
   const vv = window.visualViewport;

@@ -156,6 +156,33 @@ const LOOKS: Record<SkinId, Look> = {
     },
     shell: (ctx, r) => helmet(ctx, 0, 0, r * 1.42),
   },
+  // Ghost Cat: spent its nine lives and stayed for the skating.
+  'ghost-cat': {
+    fur: '#E3EDFF', rim: '#6573E8', inner: '#B9A8FF', eye: '#372C8C',
+    marks: [[[0, 0.34, 0.94], 0.13, '#372C8C'], [[0, 0.75, -0.66], 0.42, '#C3D2FF'], [[0.4, 0.3, -0.86], 0.3, '#C3D2FF'], [[-0.4, 0.2, -0.9], 0.3, '#C3D2FF']],
+    back: (ctx, k, t) => aura(ctx, 0, 0.02 * k, 0.95 * k, t),
+    wear: (ctx, k, t) => {
+      // The body ends in a waving hem.
+      for (const [pad, col] of [[0.045, '#6573E8'], [0, '#E3EDFF']] as const) {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo((-0.3 - pad) * k, 0.26 * k);
+        for (let i = 0; i < 4; i++) {
+          const x = -0.3 - pad + (i + 0.5) * ((0.6 + pad * 2) / 4);
+          const low = 0.6 + pad * 1.6 + Math.sin(t * 5 + i * 1.6) * 0.05;
+          ctx.quadraticCurveTo(x * k, low * k, (-0.3 - pad + (i + 1) * ((0.6 + pad * 2) / 4)) * k, 0.4 * k);
+        }
+        ctx.lineTo((0.3 + pad) * k, 0.26 * k);
+        ctx.fill();
+      }
+      oval(ctx, 0, 0.15 * k, 0.05 * k, 0.065 * k, '#372C8C');
+      wisps(ctx, 0.66 * k, k, t);
+    },
+    shell: (ctx, r, t) => {
+      aura(ctx, 0, 0, r * 1.7, t);
+      wisps(ctx, r * 1.35, r * 2.1, t);
+    },
+  },
   // Seal pup: a loaf with shiny eyes, whiskers and a tongue that never quite goes back in.
   seal: {
     fur: '#9FB8D2', rim: '#24405F', inner: '#FF9EB6', eye: '#16202F',
@@ -282,6 +309,36 @@ function strokes(ctx: CanvasRenderingContext2D, k: number, col: string, w: numbe
     ctx.lineTo(c * k, d * k);
   }
   ctx.stroke();
+}
+
+/** Pale light around a ghost. */
+function aura(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, t: number): void {
+  const g = ctx.createRadialGradient(x, y, r * 0.35, x, y, r);
+  g.addColorStop(0, `rgba(140,160,255,${0.42 + 0.12 * Math.sin(t * 3)})`);
+  g.addColorStop(1, 'rgba(140,160,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Three little spirit flames circling at distance r. */
+function wisps(ctx: CanvasRenderingContext2D, r: number, k: number, t: number): void {
+  for (let i = 0; i < 3; i++) {
+    const a = t * 1.8 + (i * Math.PI * 2) / 3;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r * 0.75;
+    for (const [s, col] of [[1, '#5B7BFF'], [0.55, '#E6FBFF']] as const) {
+      const w = 0.07 * k * s;
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(x - w, y);
+      ctx.quadraticCurveTo(x - w, y - w * 1.4, x + Math.sin(t * 9 + i) * w * 0.5, y - w * 2.8);
+      ctx.quadraticCurveTo(x + w, y - w * 1.4, x + w, y);
+      ctx.arc(x, y, w, 0, Math.PI);
+      ctx.fill();
+    }
+  }
 }
 
 function helmet(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {

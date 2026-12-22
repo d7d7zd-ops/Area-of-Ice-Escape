@@ -1,5 +1,5 @@
 import { DEATH_HITSTOP, DEATH_RESPAWN_AT, FIXED_DT, HOP_DISTANCE, SPAWN_POP_TIME, THEMES } from './config/constants';
-import type { SkinId, TrailId } from './config/cosmetics';
+import type { HaloId, SkinId, TrailId } from './config/cosmetics';
 import { NO_PERK, perkOf } from './config/perks';
 import { PRISM } from './render/EntityRenderer';
 import { skinColors, type Mood } from './render/SkinRenderer';
@@ -87,6 +87,7 @@ export class Game {
   /** Equipped cosmetics. */
   skin: SkinId = 'black-cat';
   trailStyle: TrailId = 'none';
+  halo: HaloId = 'halo-none';
   /** UI hooks. */
   onCleared: ((r: { time: number; deaths: number; starIds: number[]; newBest: boolean; skipped: boolean; style: number | null }) => void) | null = null;
   onDeath: ((cause: DeathCause) => void) | null = null;
@@ -661,6 +662,8 @@ export class Game {
         frost: this.frost.enabled ? this.frost.energy : null,
         action: p.hopUnlocked ? 'HOP' : 'RUSH',
         skin: this.skin,
+        halo: this.halo,
+        light: p.perk.light,
       },
       trail: { trail: this.trail, style: this.trailStyle, now: this.simTime },
       coinsTaken: this.coinsTaken,

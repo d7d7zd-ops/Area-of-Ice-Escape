@@ -1,4 +1,4 @@
-import { SKINS, TRAILS, type SkinId, type TrailId } from '../config/cosmetics';
+import { HALOS, SKINS, TRAILS, type HaloId, type SkinId, type TrailId, type UnlockRule } from '../config/cosmetics';
 import { sound } from '../audio/SoundEngine';
 import type { DeathCause, Game } from '../Game';
 import { PERKS, TRAIL_PERKS, type PerkDef } from '../config/perks';
@@ -8,9 +8,10 @@ import { STORY, WORLDS, getLevel, ghostKeyOf, levelLabel, nextLevelId, parOf, wo
 import type { DailyChallenge } from '../level/DailyGenerator';
 import { FROST_LEVELS, gradeFor } from '../level/FrostEnergy';
 import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson } from '../level/levels/practice';
-import { MEDAL_ORDER, bestMedal, ruleLabel, type Medal, type Mode, type Progress, type RunOutcome } from '../level/Progress';
+import { MEDAL_ORDER, bestMedal, ruleLabel, type Medal, type Mode, type Progress, type RunOutcome, type Unlocks } from '../level/Progress';
 import type { LevelData } from '../level/types';
 import { drawSkin } from '../render/SkinRenderer';
+import { drawHalo } from '../render/HaloRenderer';
 import { TRAIL_LIFE, Trail, drawTrail } from '../render/TrailRenderer';
 import { sdk } from '../sdk/CrazyGamesSDK';
 import './styles.css';
@@ -20,7 +21,8 @@ type Session =
   | { kind: 'campaign'; id: number; mode: Mode }
   | { kind: 'daily'; ch: DailyChallenge }
   | { kind: 'practice'; lesson: Lesson; id: number }
-  | { kind: 'onelife'; world: number; n: number; time: number };
+  | { kind: 'onelife'; world: number; n: number; time: number; got: Unlocks[] };
+type ShopTab = 'skins' | 'trails' | 'halos';
 type WorldTab = 'normal' | 'hard' | 'onelife';
 
 const ICONS = {
@@ -89,7 +91,7 @@ export class UIManager {
   private session: Session | null = null;
   private world = 1;
   private worldTab: WorldTab = 'normal';
-  private shopTab: 'skins' | 'trails' = 'skins';
+  private shopTab: ShopTab = 'skins';
   private demoIdx = 0;
   /** Lesson card on screen: its room loops as the demo. */
   private lesson: Lesson | null = null;
@@ -193,6 +195,14 @@ export class UIManager {
     this.show('title', el);
   }
 
+  /** Put the equipped character, trail and halo on. */
+  private dress(): void {
+    const g = this.d.game;
+    g.skin = this.d.progress.skin;
+    g.trailStyle = this.d.progress.trail;
+    g.halo = this.d.progress.halo;
+  }
+
   private startDemo(): void {
     const g = this.d.game;
     if (g.demo) return;
@@ -218,8 +228,7 @@ export class UIManager {
     }
     const g = this.d.game;
     g.input.enabled = false;
-    g.skin = this.d.progress.skin;
-    g.trailStyle = this.d.progress.trail;
+    this.dress();
     g.startDemo(L.data, L.route, waits);
   }
 
@@ -281,8 +290,7 @@ export class UIManager {
     const room = practiceRoom(m, theme);
     this.session = null;
     this.setHud(false);
-    g.skin = this.d.progress.skin;
-    g.trailStyle = this.d.progress.trail;
+    this.dress();
     g.startDemo(room.data, room.route, solveLevel(room.data, room.route).waits);
     sound.playMusic(theme);
     const touch = g.input.mode === 'touch';
@@ -325,7 +333,7 @@ export class UIManager {
   /** One Life: all 15 levels of a world back to back; the first death ends the run. */
   startOneLife(world: number): void {
     if (!this.d.progress.isWorldMastered(world)) return;
-    this.session = { kind: 'onelife', world, n: 1, time: 0 };
+    this.session = { kind: 'onelife', world, n: 1, time: 0, got: [] };
     this.playOneLifeLevel();
     this.banner('ONE LIFE');
   }
@@ -340,8 +348,7 @@ export class UIManager {
   private begin(level: LevelData, opts: { timeScale?: number; ghostKey?: string; assist?: boolean; frost?: boolean; sameRun?: boolean }): void {
     const g = this.d.game;
     g.stopDemo();
-    g.skin = this.d.progress.skin;
-    g.trailStyle = this.d.progress.trail;
+    this.dress();
     g.loadLevel(level, opts);
     sound.playMusic(level.theme);
     this.root.querySelectorAll('.toast').forEach((x) => x.remove()); // tips of the previous screen
@@ -545,14 +552,18 @@ export class UIManager {
     }
     if (s.kind === 'onelife') {
       s.time += r.time;
+      const got = this.d.progress.recordRun(s.world, s.n);
+      s.got.push(got);
       if (s.n >= 15) {
-        this.showOneLifeEnd(s.world, 15, s.time, true);
+        this.showOneLifeEnd(s.world, 15, s.time, true, s.got);
         return;
       }
       s.n++;
       this.banner(`${s.world}-${s.n}`);
       sdk.gameplayStart();
       this.playOneLifeLevel();
+      const won = this.rewardsOf(got)[0];
+      if (won) this.toast(`Unlocked: <b>${won.name}</b>!`, 3500);
       return;
     }
     const L = getLevel(s.id);
@@ -578,7 +589,7 @@ export class UIManager {
     window.setTimeout(() => {
       if (this.session !== s) return; // already restarted
       g.pause();
-      this.showOneLifeEnd(s.world, cleared, time, false);
+      this.showOneLifeEnd(s.world, cleared, time, false, s.got);
     }, 450);
   }
 
@@ -598,14 +609,7 @@ export class UIManager {
     const notes: string[] = [];
     const opened: string[] = [];
     if (r.skipped) notes.push('Section skipped: Bronze only. Replay it to earn the other medals!');
-    for (const k of out.unlockedSkins) {
-      const { name, unlock } = SKINS.find((x) => x.id === k)!;
-      notes.push(`<span class="friend"><canvas width="192" height="144" data-prev="${k}"></canvas><span>${unlock.kind === 'world' ? 'A new friend joins you' : 'New character'}: <b>${name}</b>!<br/><small><b>${PERKS[k].name}:</b> ${PERKS[k].text}</small></span><button class="btn small primary" data-wear="${k}">Play as</button></span>`);
-    }
-    for (const k of out.unlockedTrails) {
-      if (k === 'none') continue;
-      notes.push(`<span class="friend"><canvas width="192" height="144" data-prev="${k}"></canvas><span>New trail: <b>${TRAILS.find((x) => x.id === k)!.name}</b>!<br/><small><b>${TRAIL_PERKS[k].name}:</b> ${TRAIL_PERKS[k].text}</small></span><button class="btn small primary" data-trail="${k}">Equip</button></span>`);
-    }
+    notes.push(...this.rewardNotes([out.unlocked]));
     if (mode === 'normal' && out.firstClear && p.isWorldMastered(w) && this.justMastered(w)) opened.push('<b>Hard</b>', '<b>One Life</b>');
     if (worldDone && mode === 'normal' && w < 4) opened.push(`<b>${WORLDS[w]!.name}</b>`);
     if (opened.length) notes.push(`World ${w}: ${opened.join(', ')} unlocked!`);
@@ -656,31 +660,68 @@ export class UIManager {
         else this.showWorld(w, mode);
       },
     });
-    el.querySelectorAll<HTMLButtonElement>('[data-wear]').forEach((b) =>
-      b.addEventListener('click', () => {
-        sound.click();
-        p.equipSkin(b.dataset.wear as SkinId);
-        this.d.game.skin = p.skin;
-        el.querySelectorAll<HTMLButtonElement>('[data-wear]').forEach((o) => {
-          o.disabled = o === b;
-          o.textContent = o === b ? 'Equipped' : 'Play as';
-        });
-      }),
-    );
-    el.querySelectorAll<HTMLButtonElement>('[data-trail]').forEach((b) =>
-      b.addEventListener('click', () => {
-        sound.click();
-        p.equipTrail(b.dataset.trail as TrailId);
-        this.d.game.trailStyle = p.trail;
-        el.querySelectorAll<HTMLButtonElement>('[data-trail]').forEach((o) => {
-          o.disabled = o === b;
-          o.textContent = o === b ? 'Equipped' : 'Equip';
-        });
-      }),
-    );
+    this.bindRewards(el);
     this.setHud(false);
     this.show('results', el);
     this.drawPreviews(el);
+  }
+
+  private rewardsOf(u: Unlocks): { key: string; id: string; name: string; rule: UnlockRule; perk?: PerkDef }[] {
+    return [
+      ...SKINS.filter((x) => u.skins.includes(x.id)).map((x) => ({ key: `skin:${x.id}`, id: x.id, name: x.name, rule: x.unlock, perk: PERKS[x.id] })),
+      ...TRAILS.filter((x) => u.trails.includes(x.id)).map((x) => ({ key: `trail:${x.id}`, id: x.id, name: x.name, rule: x.unlock, ...(x.id === 'none' ? {} : { perk: TRAIL_PERKS[x.id] }) })),
+      ...HALOS.filter((x) => u.halos.includes(x.id)).map((x) => ({ key: `halo:${x.id}`, id: x.id, name: x.name, rule: x.unlock })),
+    ];
+  }
+
+  private rewardNotes(got: Unlocks[]): string[] {
+    return got.flatMap((u) => this.rewardsOf(u)).map((x) => {
+      const kind = x.key.split(':')[0]!;
+      const intro = kind === 'halo' ? 'New halo' : kind === 'trail' ? 'New trail' : x.rule.kind === 'world' ? 'A new friend joins you' : 'New character';
+      const text = x.perk ? `<b>${x.perk.name}:</b> ${x.perk.text}` : `${ruleLabel(x.rule)}: done!`;
+      return `<span class="friend"><canvas width="192" height="144" data-prev="${x.id}"></canvas><span>${intro}: <b>${x.name}</b>!<br/><small>${text}</small></span><button class="btn small primary" data-get="${x.key}">Equip</button></span>`;
+    });
+  }
+
+  private equip(key: string): void {
+    const p = this.d.progress;
+    const [kind, id] = key.split(':') as [string, string];
+    if (kind === 'skin') p.equipSkin(id as SkinId);
+    else if (kind === 'trail') p.equipTrail(id as TrailId);
+    else p.equipHalo(id as HaloId);
+    this.dress();
+  }
+
+  private bindRewards(el: HTMLElement): void {
+    const all = [...el.querySelectorAll<HTMLButtonElement>('[data-get]')];
+    const kind = (b: HTMLButtonElement): string => b.dataset.get!.split(':')[0]!;
+    for (const b of all) {
+      b.addEventListener('click', () => {
+        sound.click();
+        this.equip(b.dataset.get!);
+        for (const o of all) {
+          if (kind(o) !== kind(b)) continue;
+          o.disabled = o === b;
+          o.textContent = o === b ? 'Equipped' : 'Equip';
+        }
+      });
+    }
+  }
+
+  /** What a world still has to give in one mode, with progress. */
+  private rewardStrip(w: number, tab: WorldTab): string {
+    const p = this.d.progress;
+    const here = (rule: UnlockRule): boolean =>
+      (rule.kind === 'world' && tab === 'normal' && rule.world === w) || (rule.kind === 'hard' && tab === 'hard' && rule.world === w) || (rule.kind === 'run' && tab === 'onelife') || (rule.kind === 'all' && rule.mode === tab);
+    const done = WORLDS[w - 1]!.levels.filter((l) => p.record(l.id).cleared).length;
+    const items = [
+      ...TRAILS.map((x) => ({ ...x, open: p.isTrailUnlocked(x.id) })),
+      ...SKINS.map((x) => ({ ...x, open: p.isSkinUnlocked(x.id) })),
+      ...HALOS.map((x) => ({ ...x, open: p.isHaloUnlocked(x.id) })),
+    ].filter((x) => here(x.unlock));
+    return `<div class="rewards">${items
+      .map((x) => `<div class="reward ${x.open ? 'got' : ''}"><canvas width="192" height="144" data-prev="${x.id}"></canvas><div><b>${x.name}</b><span>${ruleLabel(x.unlock)}</span><span class="n">${x.open ? '✓ Unlocked' : p.ruleProgress(x.unlock) || `${done}/15`}</span></div></div>`)
+      .join('')}</div>`;
   }
 
   private masteredShown = new Set<number>();
@@ -692,7 +733,7 @@ export class UIManager {
   }
 
   /** One Life run over (death or full clear): score, name entry, local leaderboard. */
-  private showOneLifeEnd(world: number, levels: number, time: number, won: boolean): void {
+  private showOneLifeEnd(world: number, levels: number, time: number, won: boolean, got: Unlocks[] = []): void {
     sdk.gameplayStop();
     const p = this.d.progress;
     const wd = WORLDS[world - 1]!;
@@ -713,13 +754,14 @@ export class UIManager {
         <div class="stats">
           <div class="stat"><div class="k">Levels</div><div class="v">${levels}/15</div></div>
           <div class="stat"><div class="k">Time</div><div class="v">${fmt(time)}</div></div>
-          <div class="stat"><div class="k">Best</div><div class="v">${p.board(world)[0] ? `${p.board(world)[0]!.levels}/15` : '--'}</div></div>
+          <div class="stat"><div class="k">Best</div><div class="v">${p.bestRun(world) ? `${p.bestRun(world)}/15` : '--'}</div></div>
         </div>
         ${
           qualifies
             ? `<div class="name-row"><input id="lb-name" maxlength="14" value="${esc(p.playerName)}" aria-label="Your name"/><button class="btn primary" data-act="save">Save Score</button></div>`
             : ''
         }
+        ${this.rewardNotes(got).map((n) => `<div class="unlock-note">${n}</div>`).join('')}
         <div class="board-wrap">${renderBoard()}</div>
         <div class="col">
           <button class="btn ${qualifies ? '' : 'primary'} big" data-act="retry" ${qualifies ? '' : 'data-primary'}>Try Again</button>
@@ -742,6 +784,8 @@ export class UIManager {
     });
     this.setHud(false);
     this.show('results', el);
+    this.bindRewards(el);
+    this.drawPreviews(el);
     el.querySelector<HTMLInputElement>('#lb-name')?.focus();
   }
 
@@ -868,6 +912,7 @@ export class UIManager {
     panel.innerHTML = `
       <div class="shop-head"><button class="btn small" data-act="back">Worlds</button><div class="h1" style="margin:0;color:${wd.accent}">${wd.name}</div><div class="badge">★ ${p.worldStars(w)}/45</div></div>
       <div class="tabs">${tabBtn('normal', 'NORMAL', false)}${tabBtn('hard', 'HARD', !mastered)}${tabBtn('onelife', 'ONE LIFE', !mastered)}</div>
+      ${this.rewardStrip(w, tab)}
       ${body}`;
     el.append(panel);
     panel.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) =>
@@ -884,6 +929,7 @@ export class UIManager {
     );
     this.bind(el, { back: () => this.showLevels(), onelife: () => this.startOneLife(w) });
     this.show('world', el);
+    this.drawPreviews(panel);
     (panel.querySelector<HTMLElement>('.card.next') ?? panel.querySelector<HTMLElement>('[data-primary]') ?? panel.querySelector<HTMLElement>('.card:not(.locked)'))?.focus();
   }
 
@@ -933,8 +979,10 @@ export class UIManager {
     const items =
       this.shopTab === 'skins'
         ? SKINS.map((s) => ({ id: s.id, name: s.name, rule: s.unlock, unlocked: p.isSkinUnlocked(s.id), equipped: p.skin === s.id }))
-        : TRAILS.map((t) => ({ id: t.id, name: t.name, rule: t.unlock, unlocked: p.isTrailUnlocked(t.id), equipped: p.trail === t.id }));
-    const perks: Partial<Record<string, PerkDef>> = this.shopTab === 'skins' ? PERKS : TRAIL_PERKS;
+        : this.shopTab === 'trails'
+          ? TRAILS.map((t) => ({ id: t.id, name: t.name, rule: t.unlock, unlocked: p.isTrailUnlocked(t.id), equipped: p.trail === t.id }))
+          : HALOS.map((t) => ({ id: t.id, name: t.name, rule: t.unlock, unlocked: p.isHaloUnlocked(t.id), equipped: p.halo === t.id }));
+    const perks: Partial<Record<string, PerkDef>> = this.shopTab === 'skins' ? PERKS : this.shopTab === 'trails' ? TRAIL_PERKS : {};
     // Ad rewards only exist where a real ad can play; items already unlocked stay.
     const adsOn = sdk.available || import.meta.env.DEV;
     const shown = items.filter((it) => it.rule.kind !== 'ad' || it.unlocked || adsOn);
@@ -943,13 +991,14 @@ export class UIManager {
       <div class="tabs">
         <button class="tab ${this.shopTab === 'skins' ? 'on' : ''}" data-tab="skins">CHARACTERS</button>
         <button class="tab ${this.shopTab === 'trails' ? 'on' : ''}" data-tab="trails">TRAILS</button>
+        <button class="tab ${this.shopTab === 'halos' ? 'on' : ''}" data-tab="halos">HALOS</button>
       </div>
       <div class="shop-grid ${this.shopTab}">${shown
         .map(
           (it) => `<div class="item ${it.equipped ? 'equipped' : ''}">
             <canvas width="384" height="288" data-prev="${it.id}"></canvas>
             <div class="name">${it.name}</div>
-            <div class="perk">${perks[it.id] ? `<b>${perks[it.id]!.name}</b>${perks[it.id]!.text}` : 'Plain skating, no bonus'}</div>
+            <div class="perk">${perks[it.id] ? `<b>${perks[it.id]!.name}</b>${perks[it.id]!.text}` : this.shopTab === 'trails' ? 'Plain skating, no bonus' : it.id === 'halo-none' ? 'Bare ears' : 'Worn with pride, just for show'}</div>
             <div class="req">${it.unlocked ? (it.equipped ? 'Equipped' : 'Unlocked') : [ruleLabel(it.rule), p.ruleProgress(it.rule)].filter(Boolean).join(' · ')}</div>
             ${
               it.equipped
@@ -967,17 +1016,14 @@ export class UIManager {
     panel.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) =>
       b.addEventListener('click', () => {
         sound.click();
-        this.shopTab = b.dataset.tab as 'skins' | 'trails';
+        this.shopTab = b.dataset.tab as ShopTab;
         this.showSkins();
       }),
     );
     panel.querySelectorAll<HTMLButtonElement>('[data-equip]').forEach((b) =>
       b.addEventListener('click', () => {
         sound.click();
-        if (this.shopTab === 'skins') p.equipSkin(b.dataset.equip as SkinId);
-        else p.equipTrail(b.dataset.equip as TrailId);
-        this.d.game.skin = p.skin;
-        this.d.game.trailStyle = p.trail;
+        this.equip(`${this.shopTab.slice(0, -1)}:${b.dataset.equip}`);
         this.showSkins();
       }),
     );
@@ -1012,6 +1058,16 @@ export class UIManager {
         draw();
         ctx.restore();
       };
+      if (HALOS.some((x) => x.id === id)) {
+        live.push((now) =>
+          paint(() => {
+            ctx.translate(2, 1.95);
+            drawSkin(ctx, this.d.progress.skin, 1.35, now);
+            drawHalo(ctx, id as HaloId, 0, -1.33, now, 1.7);
+          }),
+        );
+        return;
+      }
       if (!TRAILS.some((t) => t.id === id)) {
         paint(() => {
           ctx.translate(2, 1.5);

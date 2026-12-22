@@ -298,7 +298,19 @@
 .grade.g-B { color: #c3b4ff; }
 .grade.g-C { color: #b9c4d2; }
 
-/* Six trails with large moving previews: three by two. */
-.shop-grid.trails { grid-template-columns: repeat(3, 1fr); }
-.shop-grid.trails .item canvas { width: 100%; max-width: 140px; height: auto; aspect-ratio: 4 / 3; }
-@media (max-width: 560px) { .shop-grid.trails { grid-template-columns: repeat(2, 1fr); } }
+/* Trails and halos have large moving previews. */
+.shop-grid.trails { grid-template-columns: repeat(5, 1fr); }
+.shop-grid.halos { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 860px) { .shop-grid.trails { grid-template-columns: repeat(3, 1fr); } }
+.shop-grid.trails .item canvas, .shop-grid.halos .item canvas { width: 100%; max-width: 140px; height: auto; aspect-ratio: 4 / 3; }
+@media (max-width: 560px) { .shop-grid.trails, .shop-grid.halos { grid-template-columns: repeat(2, 1fr); } }
+
+/* What a world gives in the chosen mode. */
+.rewards { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 0.9em; }
+.reward { display: flex; align-items: center; gap: 0.6em; padding: 0.35em 0.8em 0.35em 0.35em; border-radius: 12px; border: 2px solid var(--line); background: rgba(255, 255, 255, 0.05); font-size: 0.74em; text-align: left; }
+.reward canvas { width: 56px; height: 42px; border-radius: 8px; background: radial-gradient(circle at 50% 45%, #1e3d63, #0b1d3a); }
+.reward span { display: block; opacity: 0.8; }
+.reward .n { color: var(--cyan); font-weight: 800; opacity: 1; }
+.reward.got { border-color: var(--cyan); }
+@media (min-width: 861px) { .shop-grid.skins { grid-template-columns: repeat(6, 1fr); } }
+@media (max-width: 560px) { .reward { width: 100%; } }

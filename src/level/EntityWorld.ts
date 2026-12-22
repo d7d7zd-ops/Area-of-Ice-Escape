@@ -328,11 +328,12 @@ export class EntityWorld {
       out.push({ kind: 'prism', at: q.cfg.pos, color: q.cfg.color });
     }
 
+    const body = HITBOX_R * this.perk.body;
     // Locked gates are solid ice walls: lethal, even mid-hop (swept test).
     for (const g of this.gates) {
       if (g.open) continue;
       if (
-        circleSegOverlap(pos, HITBOX_R, g.cfg.from, g.cfg.to, GATE_HALF_THICKNESS) ||
+        circleSegOverlap(pos, body, g.cfg.from, g.cfg.to, GATE_HALF_THICKNESS) ||
         segmentsIntersect(prev, pos, g.cfg.from, g.cfg.to)
       ) {
         out.push({ kind: 'death', cause: 'gate' });
@@ -348,7 +349,7 @@ export class EntityWorld {
       const ry = pos.y - a.pos.y;
       const along = rx * d.x + ry * d.y;
       const lateral = Math.abs(-rx * d.y + ry * d.x);
-      if (along < HITBOX_R && lateral < a.cfg.width / 2) {
+      if (along < body && lateral < a.cfg.width / 2) {
         out.push({ kind: 'death', cause: 'avalanche' });
         return;
       }
@@ -360,13 +361,13 @@ export class EntityWorld {
     if (airborne) return; // the blink passes over saws, spikes, beams and bumpers
 
     for (const s of this.saws) {
-      if (near(pos, s.pos, HITBOX_R + s.cfg.radius)) {
+      if (near(pos, s.pos, body + s.cfg.radius)) {
         out.push({ kind: 'death', cause: 'saw' });
         return;
       }
     }
     for (const sp of this.spikes) {
-      if (sp.phase === 'active' && near(pos, sp.cfg.pos, HITBOX_R + sp.cfg.radius)) {
+      if (sp.phase === 'active' && near(pos, sp.cfg.pos, body + sp.cfg.radius)) {
         out.push({ kind: 'death', cause: 'spike' });
         return;
       }
@@ -376,12 +377,12 @@ export class EntityWorld {
       return;
     }
     for (const l of this.lasers) {
-      if (near(pos, l.cfg.pivot, HITBOX_R + LASER_HUB_R)) {
+      if (near(pos, l.cfg.pivot, body + LASER_HUB_R)) {
         out.push({ kind: 'death', cause: 'laser' });
         return;
       }
       for (const e of l.ends) {
-        if (circleSegOverlap(pos, HITBOX_R, l.cfg.pivot, e, LASER_HALF_THICKNESS)) {
+        if (circleSegOverlap(pos, body, l.cfg.pivot, e, LASER_HALF_THICKNESS)) {
           out.push({ kind: 'death', cause: 'laser' });
           return;
         }

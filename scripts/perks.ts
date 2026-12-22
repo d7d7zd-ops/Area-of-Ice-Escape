@@ -16,7 +16,8 @@ for (const id of ids) {
   for (const skin of Object.keys(PERKS) as SkinId[]) {
     // These two only help after a hit; one of them stands for "trail alone".
     if (skin === 'capybara') continue;
-    for (const { id: trail } of TRAILS) for (const speed of new Set([1, L.hardScale])) {
+    for (const { id: trail } of TRAILS.filter((t) => t.id !== 'firefly')) // only lights the way
+      for (const speed of new Set([1, L.hardScale])) {
       const s = solveLevel(L.data, L.route, 8, speed, perkOf(skin, trail));
       if (s.ok) continue;
       failed++;

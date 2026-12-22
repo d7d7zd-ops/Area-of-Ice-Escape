@@ -1,7 +1,10 @@
 /** Character skins (ids are stored in saves, so they keep their old names) and ice trails (procedurally drawn; unlock rules evaluated by the save system). */
 
-export type SkinId = 'black-cat' | 'frost-cube' | 'penguin' | 'cyber-skater' | 'lava-core' | 'golden-crown' | 'phantom-prism' | 'seal' | 'capybara' | 'frog' | 'sheep';
-export type TrailId = 'none' | 'rainbow' | 'phantom' | 'snow' | 'cloud' | 'water';
+export type SkinId = 'black-cat' | 'frost-cube' | 'penguin' | 'cyber-skater' | 'lava-core' | 'golden-crown' | 'phantom-prism' | 'seal' | 'capybara' | 'frog' | 'sheep' | 'ghost-cat';
+export type TrailId = 'none' | 'rainbow' | 'phantom' | 'snow' | 'cloud' | 'water' | 'aurora' | 'flame' | 'firefly' | 'stardust';
+/** Worn over the head, purely for show. */
+export type HaloId = 'halo-none' | 'halo-frost' | 'halo-ember' | 'halo-gold';
+export type RunMode = 'normal' | 'hard' | 'onelife';
 
 export type UnlockRule =
   | { kind: 'free' }
@@ -10,6 +13,12 @@ export type UnlockRule =
   | { kind: 'gold'; count: number }
   /** Every Normal level of a world cleared. */
   | { kind: 'world'; world: 1 | 2 | 3 | 4 }
+  /** Every Hard level of a world cleared. */
+  | { kind: 'hard'; world: 1 | 2 | 3 | 4 }
+  /** This many levels of any world cleared in a single One Life run. */
+  | { kind: 'run'; levels: number }
+  /** All four worlds finished in this mode. */
+  | { kind: 'all'; mode: RunMode }
   | { kind: 'stars'; count: number }
   | { kind: 'ad' };
 
@@ -40,7 +49,8 @@ export const SKINS: SkinDef[] = [
   { id: 'frog', name: 'Derpy Frog', unlock: { kind: 'world', world: 3 }, body: '#6DB33F', accent: '#F2F7C8' },
   { id: 'golden-crown', name: 'Crown Cat', unlock: { kind: 'stars', count: 90 }, body: '#FFD400', accent: '#B8860B' },
   { id: 'sheep', name: 'Dozy Sheep', unlock: { kind: 'world', world: 4 }, body: '#FFF6EC', accent: '#6B4A63' },
-  { id: 'phantom-prism', name: 'Astro Cat', unlock: { kind: 'ad' }, body: '#C9B6FF', accent: '#7A5CFF' },
+  { id: 'phantom-prism', name: 'Astro Cat', unlock: { kind: 'hard', world: 4 }, body: '#C9B6FF', accent: '#7A5CFF' },
+  { id: 'ghost-cat', name: 'Ghost Cat', unlock: { kind: 'run', levels: 15 }, body: '#DCE9FF', accent: '#7C8CFF' },
 ];
 
 /** In the order players usually earn them. What each one can do is in perks.ts. */
@@ -51,4 +61,22 @@ export const TRAILS: TrailDef[] = [
   { id: 'water', name: 'Flowing Water', unlock: { kind: 'clear', level: 208 } },
   { id: 'phantom', name: 'Phantom', unlock: { kind: 'gold', count: 20 } },
   { id: 'rainbow', name: 'Rainbow', unlock: { kind: 'stars', count: 60 } },
+  { id: 'aurora', name: 'Aurora', unlock: { kind: 'hard', world: 1 } },
+  { id: 'flame', name: 'Wildfire', unlock: { kind: 'hard', world: 2 } },
+  { id: 'firefly', name: 'Fireflies', unlock: { kind: 'hard', world: 3 } },
+  { id: 'stardust', name: 'Stardust', unlock: { kind: 'run', levels: 5 } },
+];
+
+export interface HaloDef {
+  id: HaloId;
+  name: string;
+  unlock: UnlockRule;
+}
+
+/** One for finishing the whole journey in each mode. */
+export const HALOS: HaloDef[] = [
+  { id: 'halo-none', name: 'No Halo', unlock: { kind: 'free' } },
+  { id: 'halo-frost', name: 'Frost Halo', unlock: { kind: 'all', mode: 'normal' } },
+  { id: 'halo-ember', name: 'Ember Halo', unlock: { kind: 'all', mode: 'hard' } },
+  { id: 'halo-gold', name: 'Golden Halo', unlock: { kind: 'all', mode: 'onelife' } },
 ];

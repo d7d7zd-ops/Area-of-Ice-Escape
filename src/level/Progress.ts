@@ -1,4 +1,4 @@
-import { SKINS, TRAILS, type SkinId, type TrailId, type UnlockRule } from '../config/cosmetics';
+import { HALOS, SKINS, TRAILS, type HaloId, type RunMode, type SkinId, type TrailId, type UnlockRule } from '../config/cosmetics';
 import { Storage } from '../engine/Storage';
 import { GENERATED_IDS } from './campaign/worlds';
 import type { LevelData } from './types';
@@ -41,6 +41,9 @@ interface SaveData {
   adUnlocks: string[];
   skin: SkinId;
   trail: TrailId;
+  halo: HaloId;
+  /** Most levels cleared in one One Life run, per world. */
+  oneLife: Record<string, number>;
   daily: Record<string, number>;
   hints: string[];
   totalDeaths: number;
@@ -58,6 +61,13 @@ export interface RunResult {
   style?: number;
 }
 
+/** Things that became available because of a run. */
+export interface Unlocks {
+  skins: SkinId[];
+  trails: TrailId[];
+  halos: HaloId[];
+}
+
 export interface RunOutcome {
   /** Medals this run qualifies for. */
   earned: Medal[];
@@ -68,9 +78,7 @@ export interface RunOutcome {
   firstClear: boolean;
   newBestTime: boolean;
   previousBest: number | null;
-  /** Cosmetics that became available because of this run. */
-  unlockedSkins: SkinId[];
-  unlockedTrails: TrailId[];
+  unlocked: Unlocks;
 }
 
 const fresh = (): SaveData => ({
@@ -82,6 +90,8 @@ const fresh = (): SaveData => ({
   adUnlocks: [],
   skin: 'black-cat',
   trail: 'none',
+  halo: 'halo-none',
+  oneLife: {},
   daily: {},
   hints: [],
   totalDeaths: 0,
@@ -147,6 +157,8 @@ export class Progress {
       this.d.hints.push('trails-2');
       this.save();
     }
+    // One Life runs used to live only on the leaderboard.
+    if (raw && !raw.oneLife) for (const [w, b] of Object.entries(this.d.boards)) this.d.oneLife[w] = Math.max(0, ...b.map((e) => e.levels));
     // Generated levels got new layouts: old times mean nothing there. Medals and stars stay earned.
     if (!this.d.hints.includes('levels-2')) {
       for (const id of GENERATED_IDS) {
@@ -222,6 +234,51 @@ export class Progress {
     return n;
   }
 
+  /** Hard levels cleared in a world. */
+  hardCleared(w: number): number {
+    let n = 0;
+    for (let i = 1; i <= 15; i++) if (this.record(w * 100 + i, 'hard').cleared) n++;
+    return n;
+  }
+
+  /** Most levels cleared in a single One Life run of a world. */
+  bestRun(w: number): number {
+    return this.d.oneLife[w] ?? 0;
+  }
+
+  private worldsDone(mode: RunMode): number {
+    const done = (w: number): boolean => (mode === 'normal' ? this.isWorldMastered(w) : (mode === 'hard' ? this.hardCleared(w) : this.bestRun(w)) >= 15);
+    return [1, 2, 3, 4].filter(done).length;
+  }
+
+  private get longestRun(): number {
+    return Math.max(...[1, 2, 3, 4].map((w) => this.bestRun(w)));
+  }
+
+  /** A One Life run has now cleared this many levels. */
+  recordRun(world: number, levels: number): Unlocks {
+    return this.unlocksFrom(() => {
+      this.d.oneLife[world] = Math.max(this.bestRun(world), levels);
+      this.save();
+    });
+  }
+
+  private unlocksFrom(change: () => void): Unlocks {
+    const open = (): Unlocks => ({
+      skins: SKINS.filter((x) => this.isSkinUnlocked(x.id)).map((x) => x.id),
+      trails: TRAILS.filter((x) => this.isTrailUnlocked(x.id)).map((x) => x.id),
+      halos: HALOS.filter((x) => this.isHaloUnlocked(x.id)).map((x) => x.id),
+    });
+    const old = open();
+    change();
+    const now = open();
+    return {
+      skins: now.skins.filter((k) => !old.skins.includes(k)),
+      trails: now.trails.filter((k) => !old.trails.includes(k)),
+      halos: now.halos.filter((k) => !old.halos.includes(k)),
+    };
+  }
+
   /** Levels with a gold medal in either mode. */
   get goldCount(): number {
     return new Set(Object.entries(this.d.levels).filter(([, r]) => r.medals.includes('gold')).map(([k]) => parseInt(k, 10))).size;
@@ -230,6 +287,9 @@ export class Progress {
   /** "12/30" for rules that count something, else ''. */
   ruleProgress(rule: UnlockRule): string {
     if (rule.kind === 'stars') return `${Math.min(this.totalStars, rule.count)}/${rule.count}`;
+    if (rule.kind === 'hard') return `${this.hardCleared(rule.world)}/15`;
+    if (rule.kind === 'run') return `${Math.min(this.longestRun, rule.levels)}/${rule.levels}`;
+    if (rule.kind === 'all') return `${this.worldsDone(rule.mode)}/4`;
     if (rule.kind === 'gold') return `${Math.min(this.goldCount, rule.count)}/${rule.count}`;
     return '';
   }
@@ -250,8 +310,6 @@ export class Progress {
 
   /** Record a cleared run; returns what changed for the results screen. */
   finishRun(r: RunResult): RunOutcome {
-    const beforeSkins = SKINS.filter((s) => this.isSkinUnlocked(s.id)).map((s) => s.id);
-    const beforeTrails = TRAILS.filter((t) => this.isTrailUnlocked(t.id)).map((t) => t.id);
     const mode = r.mode ?? 'normal';
     const rec = { ...this.record(r.level.id, mode) };
     const earned = medalsFor(r.level, r.time, r.deaths, r.starIds.length, r.skipped);
@@ -266,8 +324,10 @@ export class Progress {
     if (!r.skipped) rec.bestDeaths = rec.bestDeaths === null ? r.deaths : Math.min(rec.bestDeaths, r.deaths);
     rec.medals = MEDAL_ORDER.filter((m) => rec.medals.includes(m) || earned.includes(m));
     rec.stars = [...new Set([...rec.stars, ...r.starIds])].sort();
-    this.d.levels[this.key(r.level.id, mode)] = rec;
-    this.save();
+    const unlocked = this.unlocksFrom(() => {
+      this.d.levels[this.key(r.level.id, mode)] = rec;
+      this.save();
+    });
     return {
       earned,
       best: bestMedal(earned)!,
@@ -275,8 +335,7 @@ export class Progress {
       firstClear,
       newBestTime,
       previousBest,
-      unlockedSkins: SKINS.filter((s) => this.isSkinUnlocked(s.id) && !beforeSkins.includes(s.id)).map((s) => s.id),
-      unlockedTrails: TRAILS.filter((t) => this.isTrailUnlocked(t.id) && !beforeTrails.includes(t.id)).map((t) => t.id),
+      unlocked,
     };
   }
 
@@ -293,6 +352,12 @@ export class Progress {
         return this.isWorldMastered(rule.world);
       case 'stars':
         return this.totalStars >= rule.count;
+      case 'hard':
+        return this.hardCleared(rule.world) >= 15;
+      case 'run':
+        return this.longestRun >= rule.levels;
+      case 'all':
+        return this.worldsDone(rule.mode) >= 4;
       case 'gold':
         return this.goldCount >= rule.count;
       case 'ad':
@@ -308,6 +373,22 @@ export class Progress {
   isTrailUnlocked(id: TrailId): boolean {
     const t = TRAILS.find((k) => k.id === id);
     return !!t && this.ruleMet(t.unlock, `trail:${id}`);
+  }
+
+  isHaloUnlocked(id: HaloId): boolean {
+    const h = HALOS.find((k) => k.id === id);
+    return !!h && this.ruleMet(h.unlock, `halo:${id}`);
+  }
+
+  get halo(): HaloId {
+    return this.isHaloUnlocked(this.d.halo) ? this.d.halo : 'halo-none';
+  }
+
+  equipHalo(id: HaloId): boolean {
+    if (!this.isHaloUnlocked(id)) return false;
+    this.d.halo = id;
+    this.save();
+    return true;
   }
 
   grantAdUnlock(kind: 'skin' | 'trail', id: string): void {
@@ -409,6 +490,12 @@ export const ruleLabel = (rule: UnlockRule): string => {
       return 'Free';
     case 'gold':
       return `Earn ${rule.count} gold medals`;
+    case 'hard':
+      return `Finish World ${rule.world} on Hard`;
+    case 'run':
+      return rule.levels >= 15 ? 'Finish any world in One Life' : `Clear ${rule.levels} levels in a One Life run`;
+    case 'all':
+      return `Finish all 4 worlds${{ normal: '', hard: ' on Hard', onelife: ' in One Life' }[rule.mode]}`;
     case 'world':
       return `Finish World ${rule.world}`;
     case 'clear':

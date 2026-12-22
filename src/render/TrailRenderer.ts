@@ -164,7 +164,7 @@ const sprite = (key: string, paint: (c: CanvasRenderingContext2D) => void): HTML
   return c;
 };
 
-const stamp = (ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number, y: number, r: number, alpha: number, rot = 0): void => {
+export const stamp = (ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number, y: number, r: number, alpha: number, rot = 0): void => {
   if (alpha <= 0.01 || r <= 0) return;
   ctx.globalAlpha = Math.min(1, alpha);
   if (rot) {
@@ -177,7 +177,7 @@ const stamp = (ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, x: number,
   ctx.globalAlpha = 1;
 };
 
-const glow = (rgb: string): HTMLCanvasElement =>
+export const glow = (rgb: string): HTMLCanvasElement =>
   sprite(`glow${rgb}`, (c) => {
     const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
     g.addColorStop(0, `rgba(${rgb},1)`);
@@ -188,7 +188,7 @@ const glow = (rgb: string): HTMLCanvasElement =>
   });
 
 /** Four-pointed twinkle with a coloured halo. */
-const twinkle = (rgb: string): HTMLCanvasElement =>
+export const twinkle = (rgb: string): HTMLCanvasElement =>
   sprite(`star${rgb}`, (c) => {
     c.globalAlpha = 0.75;
     c.drawImage(glow(rgb), -0.8, -0.8, 1.6, 1.6);
@@ -255,6 +255,58 @@ const spirit = (skin: SkinId, colour: string): HTMLCanvasElement =>
     c.globalAlpha = 0.62;
     c.fillStyle = colour;
     c.fillRect(-1, -1, 2, 2);
+  });
+
+/** Upright ray of northern light: green foot, blue middle, violet tip. */
+const ray = (): HTMLCanvasElement =>
+  sprite('ray', (c) => {
+    const g = c.createLinearGradient(0, 1, 0, -1);
+    g.addColorStop(0, 'rgba(20,235,140,0)');
+    g.addColorStop(0.1, 'rgba(20,235,140,1)');
+    g.addColorStop(0.45, 'rgba(20,120,240,0.95)');
+    g.addColorStop(0.8, 'rgba(150,40,250,0.75)');
+    g.addColorStop(1, 'rgba(190,70,255,0)');
+    c.fillStyle = g;
+    c.fillRect(-1, -1, 2, 2);
+    c.globalCompositeOperation = 'destination-in';
+    const s = c.createLinearGradient(-1, 0, 1, 0);
+    s.addColorStop(0, 'rgba(0,0,0,0)');
+    s.addColorStop(0.5, '#000');
+    s.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = s;
+    c.fillRect(-1, -1, 2, 2);
+  });
+
+/** Tongue of fire, tip up. */
+const tongue = (): HTMLCanvasElement =>
+  sprite('tongue', (c) => {
+    for (const [k, col] of [[1, '#C41A0E'], [0.8, '#FF5A12'], [0.56, '#FFA41F'], [0.32, '#FFF0A0']] as const) {
+      c.fillStyle = col;
+      c.beginPath();
+      c.moveTo(0.1 * k, 0.75 - 1.65 * k);
+      c.bezierCurveTo(0.2 * k, 0.75 - 1.1 * k, 0.72 * k, 0.75 - 0.8 * k, 0.6 * k, 0.75 - 0.3 * k);
+      c.bezierCurveTo(0.5 * k, 0.78, -0.5 * k, 0.78, -0.6 * k, 0.75 - 0.3 * k);
+      c.bezierCurveTo(-0.7 * k, 0.75 - 0.75 * k, -0.15 * k, 0.75 - 0.9 * k, 0.1 * k, 0.75 - 1.65 * k);
+      c.fill();
+    }
+  });
+
+const leaf = (): HTMLCanvasElement =>
+  sprite('leaf', (c) => {
+    for (const [k, col] of [[1, '#0C4A35'], [0.78, '#2FC46B']] as const) {
+      c.fillStyle = col;
+      c.beginPath();
+      c.moveTo(-0.9 * k, 0);
+      c.quadraticCurveTo(0, -0.75 * k, 0.9 * k, 0);
+      c.quadraticCurveTo(0, 0.75 * k, -0.9 * k, 0);
+      c.fill();
+    }
+    c.strokeStyle = '#B9FFC8';
+    c.lineWidth = 0.08;
+    c.beginPath();
+    c.moveTo(-0.6, 0);
+    c.lineTo(0.6, 0);
+    c.stroke();
   });
 
 // ---------------------------------------------------------------- styles
@@ -477,7 +529,151 @@ const water: Style = (ctx, strands, now, fade) => {
   }
 };
 
-const STYLES: Record<Exclude<TrailId, 'none'>, Style> = { rainbow, phantom, snow, cloud, water };
+const aurora: Style = (ctx, strands, now, fade) => {
+  for (const s of strands) {
+    const w: Along = (p) => 0.36 * (1 - p.a) ** 0.5;
+    ctx.fillStyle = fade('20,30,120', 0.42);
+    band(ctx, s, (p) => -w(p) * 1.15, (p) => w(p) * 1.15);
+    ctx.fillStyle = fade('20,215,150', 0.55);
+    band(ctx, s, (p) => -w(p) * 0.6, (p) => w(p) * 0.6);
+    // Two curtains of light sway over the track.
+    for (const [side, phase] of [[-1, 0], [1, 2.2]] as const) {
+      const at: Along = (p) => side * w(p) * 0.55 + Math.sin(p.d * 2.1 + now * 2.6 + phase) * (0.08 + 0.2 * p.a);
+      marks(s, 0.085, (p, n) => {
+        const tall = (0.34 + 0.16 * Math.sin(p.d * 3.7 - now * 4 + phase) + 0.12 * hash(n, 3)) * (1 - p.a * 0.45);
+        const shine = (0.55 + 0.45 * Math.sin(p.d * 5.3 + now * 6 + phase)) * Math.min(1, (1 - p.a) * 1.6);
+        const x = p.x + p.nx * at(p);
+        const y = p.y + p.ny * at(p);
+        ctx.globalAlpha = Math.max(0, 0.5 + 0.5 * shine) * Math.min(1, (1 - p.a) * 2);
+        ctx.drawImage(ray(), x - 0.13, y - tall * 2, 0.26, tall * 2.15);
+      });
+      ctx.globalAlpha = 1;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = fade('190,255,225', 0.9);
+      line(ctx, s, at, 0.035);
+    }
+    marks(s, 0.4, (p, n) => {
+      const side = (hash(n, 5) - 0.5) * 1.3;
+      stamp(ctx, twinkle('130,255,215'), p.x + p.nx * side, p.y + p.ny * side - p.a * 0.5, 0.08 + 0.08 * hash(n, 6), (1 - p.a) * (0.65 + 0.35 * Math.sin(now * 11 + n * 2)));
+    });
+  }
+};
+
+const flame: Style = (ctx, strands, now, fade) => {
+  for (const s of strands) {
+    const lick = (seed: number): Along => (p) => (0.75 + 0.18 * Math.sin(p.d * 7 + now * 17 + seed) + 0.14 * Math.sin(p.d * 13 - now * 23 + seed * 2)) * (1 - p.a) ** 0.65;
+    const l = lick(1);
+    const r = lick(4);
+    for (const [rgb, k, alpha] of [['60,8,10', 0.52, 0.55], ['205,28,12', 0.42, 0.95], ['255,98,18', 0.31, 1], ['255,190,44', 0.19, 1], ['255,250,205', 0.08, 1]] as const) {
+      ctx.fillStyle = fade(rgb, alpha);
+      band(ctx, s, (p) => -l(p) * k, (p) => r(p) * k);
+    }
+    // Tongues leap up behind the skater and burn out.
+    marks(s, 0.19, (p, n) => {
+      const side = (hash(n, 1) - 0.5) * 0.62;
+      const pop = Math.min(1, 0.35 + p.a * 5) * (1 - p.a) ** 0.8;
+      const flick = 0.85 + 0.25 * Math.sin(now * 21 + n * 2.7);
+      const size = (0.17 + 0.15 * hash(n, 2)) * pop;
+      const x = p.x + p.nx * side;
+      const y = p.y + p.ny * side - p.a * 0.35;
+      ctx.globalAlpha = Math.min(1, (1 - p.a) * 2.2);
+      ctx.drawImage(tongue(), x - size, y - size * 1.6 * flick, size * 2, size * 2.3 * flick);
+    });
+    ctx.globalAlpha = 1;
+    marks(s, 0.12, (p, n) => {
+      const x = p.x + p.nx * (hash(n, 4) - 0.5) * 0.9 + Math.sin(now * 6 + n) * 0.06;
+      const y = p.y + p.ny * (hash(n, 4) - 0.5) * 0.9 - p.a * (0.5 + 0.8 * hash(n, 5));
+      stamp(ctx, glow(n % 3 ? '255,170,40' : '255,80,20'), x, y, 0.05 + 0.05 * hash(n, 6), Math.min(1, (1 - p.a) * 1.6));
+    });
+  }
+};
+
+const firefly: Style = (ctx, strands, now, fade) => {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const s of strands) {
+    const w: Along = (p) => 0.34 * (1 - p.a) ** 0.5;
+    ctx.fillStyle = fade('8,70,58', 0.5);
+    band(ctx, s, (p) => -w(p) * 1.1, (p) => w(p) * 1.1);
+    ctx.fillStyle = fade('150,255,120', 0.3);
+    band(ctx, s, (p) => -w(p) * 0.55, (p) => w(p) * 0.55);
+    // Two vines braid along the track and sprout leaves.
+    for (const sign of [-1, 1]) {
+      const at: Along = (p) => sign * Math.sin(p.d * 3) * 0.2 * (1 - p.a * 0.4);
+      ctx.strokeStyle = fade('9,66,46', 1);
+      line(ctx, s, at, 0.095);
+      ctx.strokeStyle = fade('74,222,116', 1);
+      line(ctx, s, at, 0.045);
+      marks(s, 0.34, (p, n) => {
+        const out = n % 2 ? 1 : -1;
+        const grow = Math.min(1, p.a * 6) * 0.17 * (1 - p.a * 0.5);
+        const ang = Math.atan2(p.ny * out, p.nx * out) + 0.5 * sign + Math.sin(now * 4 + n) * 0.12;
+        const x = p.x + p.nx * at(p);
+        const y = p.y + p.ny * at(p);
+        stamp(ctx, leaf(), x + Math.cos(ang) * grow, y + Math.sin(ang) * grow, grow, (1 - p.a) * 2, ang);
+      });
+    }
+    // Fireflies wander off, each drawing a thread of light.
+    marks(s, 0.26, (p, n) => {
+      const wide = 0.2 + p.a * 0.55;
+      const at = (t: number): Vec2 => ({
+        x: p.x + Math.sin(t * (1.7 + hash(n, 1)) + n * 2.4) * wide,
+        y: p.y + Math.cos(t * (2.1 + hash(n, 2)) + n * 1.3) * wide * 0.75 - p.a * 0.35,
+      });
+      const show = Math.min(1, p.a * 8) * Math.min(1, (1 - p.a) * 2) * (0.7 + 0.3 * Math.sin(now * 8 + n * 3));
+      for (let i = 5; i > 0; i--) {
+        const q = at(now - i * 0.05);
+        stamp(ctx, glow('190,255,70'), q.x, q.y, 0.075 - i * 0.007, show * (0.55 - i * 0.08));
+      }
+      const q = at(now);
+      stamp(ctx, glow('210,255,60'), q.x, q.y, 0.25, show * 0.85);
+      stamp(ctx, glow('255,255,225'), q.x, q.y, 0.085, show * 1.4);
+    });
+  }
+};
+
+const stardust: Style = (ctx, strands, now, fade) => {
+  for (const s of strands) {
+    const w: Along = (p) => (0.38 + 0.03 * Math.sin(p.d * 6 + now * 3)) * (1 - p.a) ** 0.5;
+    // A tear in the sky: gold rim, deep space inside.
+    ctx.fillStyle = fade('255,196,64', 0.95);
+    band(ctx, s, (p) => -w(p) * 1.1, (p) => w(p) * 1.1);
+    ctx.fillStyle = fade('22,14,74', 1);
+    band(ctx, s, (p) => -w(p) * 0.96, (p) => w(p) * 0.96);
+    marks(s, 0.42, (p, n) => {
+      const side = (hash(n, 1) - 0.5) * 0.35;
+      stamp(ctx, glow(['255,80,190', '70,140,255', '150,90,255'][n % 3]!), p.x + p.nx * side, p.y + p.ny * side, 0.36 * (1 - p.a) ** 0.5, (1 - p.a) * 0.95);
+    });
+    // Constellations.
+    const stars: { x: number; y: number; a: number; n: number }[] = [];
+    marks(s, 0.3, (p, n) => {
+      const side = (n % 2 ? 1 : -1) * (0.08 + 0.14 * hash(n, 2)) * (1 - p.a * 0.5);
+      stars.push({ x: p.x + p.nx * side, y: p.y + p.ny * side, a: p.a, n });
+    });
+    ctx.strokeStyle = fade('210,225,255', 0.8);
+    ctx.lineWidth = 0.02;
+    ctx.beginPath();
+    for (const q of stars) ctx.lineTo(q.x, q.y);
+    ctx.stroke();
+    for (const q of stars) stamp(ctx, twinkle('150,190,255'), q.x, q.y, 0.13 + 0.03 * Math.sin(now * 9 + q.n * 2), (1 - q.a) * 1.6);
+    // Shooting stars race from the skater down the trail.
+    for (let i = 0; i < 2; i++) {
+      const u = (now * 1.1 + i / 2) % 1;
+      const side = i ? 0.2 : -0.17;
+      for (let j = 0; j < 7; j++) {
+        const at = s[Math.floor((1 - Math.max(0, u - j * 0.022)) * (s.length - 1))]!;
+        stamp(ctx, j ? glow('255,236,160') : twinkle('255,225,120'), at.x + at.nx * side, at.y + at.ny * side, j ? 0.09 - j * 0.009 : 0.19, (1 - at.a) * (1.3 - j * 0.16));
+      }
+    }
+    // Gold dust shakes loose.
+    marks(s, 0.11, (p, n) => {
+      const side = (hash(n, 5) < 0.5 ? -1 : 1) * (0.3 + p.a * (0.2 + 0.6 * hash(n, 6)));
+      stamp(ctx, n % 4 ? glow('255,190,50') : twinkle('255,200,80'), p.x + p.nx * side, p.y + p.ny * side + p.a * p.a * 0.3, n % 4 ? 0.045 : 0.11, Math.min(1, (1 - p.a) * 1.5) * (0.6 + 0.4 * Math.sin(now * 14 + n * 1.9)));
+    });
+  }
+};
+
+const STYLES: Record<Exclude<TrailId, 'none'>, Style> = { rainbow, phantom, snow, cloud, water, aurora, flame, firefly, stardust };
 
 /** Draw a trail in world space in the chosen style. `head` is the interpolated player position. */
 export const drawTrail = (ctx: CanvasRenderingContext2D, trail: Trail, style: TrailId, now: number, head: Vec2 | null, skin: SkinId): void => {

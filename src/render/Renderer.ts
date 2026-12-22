@@ -1,9 +1,10 @@
 import { THEMES, TILE_COLORS, VISUAL_R, HITBOX_R, getDpr, type ThemePalette } from '../config/constants';
-import type { SkinId, TrailId } from '../config/cosmetics';
+import type { HaloId, SkinId, TrailId } from '../config/cosmetics';
 import { Background } from './Background';
 import { shade } from './color';
 import { drawSkin, skinScale, type Mood } from './SkinRenderer';
 import { SLAB_DEPTH, TileBaker } from './TileBaker';
+import { drawHalo } from './HaloRenderer';
 import { drawTrail, type Trail } from './TrailRenderer';
 import type { Camera } from '../engine/Camera';
 import type { HopButton } from '../engine/InputManager';
@@ -46,6 +47,9 @@ export interface FrameView {
     /** 1 → 0 white flash when the hop becomes ready. */
     hopFlash: number;
     skin: SkinId;
+    halo: HaloId;
+    /** Size of the light around the skater on dark levels. */
+    light: number;
     /** Cat pose: 0 standing → 1 curled ball, and the ball's roll angle. */
     curl: number;
     roll: number;
@@ -196,7 +200,7 @@ export class Renderer {
       n.fillStyle = g;
       n.fillRect(x - q, y - q, q * 2, q * 2);
     };
-    light(view.player.pos, 5.2, 1);
+    light(view.player.pos, 5.2 * view.player.light, 1);
     for (const l of view.world.lanterns) light(l.cfg.pos, 1.2 + 4.6 * l.glow, 0.35 + 0.65 * l.glow);
     for (const cp of [view.level.spawn, ...view.level.checkpoints]) light(cp.pos, 3.4, cp.id === view.activeCheckpointId ? 1 : 0.5);
     // Danger always glows a little: the dark hides the way, never what kills you.
@@ -538,7 +542,9 @@ export class Renderer {
       ctx.stroke();
     }
 
-    if (pl.cursed) this.drawCurseIcon(x, y - 1.05, view.time);
+    // Close over the rolling ball, higher over the ears of a standing friend.
+    drawHalo(ctx, pl.halo, x, y - 0.12 - lift - (0.88 - 0.2 * pl.curl) * pl.scale, view.time, pl.scale);
+    if (pl.cursed) this.drawCurseIcon(x, y - (pl.halo === 'halo-none' ? 1.05 : 1.35), view.time);
 
     if (view.debug) {
       ctx.strokeStyle = '#FF2E63';

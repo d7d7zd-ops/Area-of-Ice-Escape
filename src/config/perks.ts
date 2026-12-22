@@ -24,13 +24,17 @@ export interface Perk {
   magnet: number;
   /** Deaths at one checkpoint that bring the Frost Shield. */
   shieldDeaths: number;
+  /** Size of the body that hazards can hit. */
+  body: number;
+  /** Light around the skater on dark levels. */
+  light: number;
   /** Absorbs one saw or spike hit per run. */
   cushion: boolean;
 }
 
 /** Factors of 1 and extras of 0: the plain rules, as proven by the solver. */
 export const NO_PERK: Perk = {
-  coyote: 1, turn: 1, hopRange: 1, hopCooldown: 1, airChain: 1, wind: 1, avalanche: 1, crack: 1, lavaGrace: 0, magnet: 0, shieldDeaths: 5, cushion: false,
+  coyote: 1, turn: 1, hopRange: 1, hopCooldown: 1, airChain: 1, wind: 1, avalanche: 1, crack: 1, lavaGrace: 0, magnet: 0, shieldDeaths: 5, body: 1, light: 1, cushion: false,
 };
 
 export interface PerkDef extends Perk {
@@ -51,6 +55,7 @@ export const PERKS: Record<SkinId, PerkDef> = {
   sheep: perk('Woolly cushion', 'Bounces off one saw or spike hit per run', { cushion: true }),
   'golden-crown': perk('Royal magnet', 'Collects stars and keys from farther away', { magnet: 0.8 }),
   'phantom-prism': perk('Low gravity', 'Floats 50% longer between crystal hops', { airChain: 1.5 }),
+  'ghost-cat': perk('Half here', 'Dangers must come 10% closer to hit', { body: 0.9 }),
 };
 
 /** Trails help too, but much less than characters. Both add up. */
@@ -60,6 +65,10 @@ export const TRAIL_PERKS: Record<Exclude<TrailId, 'none'>, PerkDef> = {
   water: perk('Smooth flow', 'Turns 3% tighter on ice', { turn: 1.03 }),
   phantom: perk('Fast fade', 'Hop recharges 6% faster', { hopCooldown: 0.94 }),
   rainbow: perk('Lucky glow', 'Collects stars and keys from a bit farther away', { magnet: 0.25 }),
+  aurora: perk('Polar calm', 'Wind pushes 15% less', { wind: 0.85 }),
+  flame: perk('Heat haze', 'Can stand 0.15 s in the lava tide', { lavaGrace: 0.15 }),
+  firefly: perk('Night lights', 'You see 20% farther on dark levels', { light: 1.2 }),
+  stardust: perk('Weightless', 'Floats 20% longer between crystal hops', { airChain: 1.2 }),
 };
 
 /** Perks of a character and a trail together. */
@@ -79,6 +88,8 @@ export const perkOf = (skin: SkinId, trail: TrailId): Perk => {
     lavaGrace: a.lavaGrace + b.lavaGrace,
     magnet: a.magnet + b.magnet,
     shieldDeaths: Math.min(a.shieldDeaths, b.shieldDeaths),
+    body: a.body * b.body,
+    light: a.light * b.light,
     cushion: a.cushion || b.cushion,
   };
 };
