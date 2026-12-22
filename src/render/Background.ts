@@ -446,11 +446,13 @@ const bakeRange = (theme: Theme, w: number, h: number, depth: 0 | 1): HTMLCanvas
       ctx.lineTo(vx + W * 0.12, H);
       ctx.closePath();
       ctx.fill();
-      const g = ctx.createRadialGradient(vx, H - vh, 0, vx, H - vh, W * 0.05);
+      // Keep the whole glow inside the strip, or its top is cut off flat.
+      const gr = Math.min(W * 0.05, H - vh);
+      const g = ctx.createRadialGradient(vx, H - vh, 0, vx, H - vh, gr);
       g.addColorStop(0, 'rgba(255,170,60,0.9)');
       g.addColorStop(1, 'rgba(255,80,0,0)');
       ctx.fillStyle = g;
-      ctx.fillRect(vx - W * 0.05, H - vh - W * 0.05, W * 0.1, W * 0.1);
+      ctx.fillRect(vx - gr, H - vh - gr, gr * 2, gr * 2);
       // lava streak
       ctx.strokeStyle = 'rgba(255,110,20,0.55)';
       ctx.lineWidth = 3;

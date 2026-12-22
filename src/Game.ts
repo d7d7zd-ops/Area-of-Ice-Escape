@@ -309,9 +309,9 @@ export class Game {
     if (this.hopFlash > 0) this.hopFlash = Math.max(0, this.hopFlash - dt * 3.5);
     const sliding = p.moving && (p.airborne || (p.surface !== TileType.Snow && p.surface !== TileType.Finish));
     this.curl += ((sliding ? 1 : 0) - this.curl) * Math.min(1, dt * 14);
-    // Roll like a ball of radius ~0.3 tiles; spin sense follows left/right travel.
-    const v = p.velocity;
-    this.roll += (Math.hypot(v.x, v.y) / 0.3) * dt * (v.x >= 0 ? 1 : -1);
+    // Roll forward with travel, slower than a no-slip ball so the turning face stays readable.
+    if (this.curl < 0.05) this.roll = 0;
+    else this.roll += (Math.hypot(p.velocity.x, p.velocity.y) / 0.55) * dt;
 
     // Ice chips while carving hard.
     if (!p.airborne && p.surface !== TileType.Snow && p.surface !== TileType.Void && p.turnIntensity > 0.55) {
