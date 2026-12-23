@@ -13,6 +13,7 @@ One snowy evening a little black kitten fell asleep on an ice floe and woke up f
 On ice you cannot brake. You can only steer: carve around saws, slip past spikes, hop over gaps and outrun avalanches. Snow is your only safe place to stop and breathe.
 
 - 60 levels in four worlds: frozen wilds, a lava land, a glowing forest and a rainbow dream
+- Blizzards that swallow the track, and a volcano that crumbles right behind you
 - Hard mode at higher speed, and One Life: 15 levels without a single crash
 - A new Daily Drift track every day
 - 12 characters to unlock, each with its own talent

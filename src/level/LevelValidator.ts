@@ -110,6 +110,10 @@ export const validateLevel = (level: LevelData): ValidationIssue[] => {
         if (Math.abs(Math.hypot(e.direction.x, e.direction.y) - 1) > 0.01) err(`${tag} direction must be a unit vector`);
         if (!ids.has(e.triggerCheckpointId)) err(`${tag} triggers on unknown checkpoint ${e.triggerCheckpointId}`);
         break;
+      case 'collapse':
+        if (e.path.length < 2 || e.speed <= 0) err(`${tag} needs a path and a speed`);
+        if (!ids.has(e.triggerCheckpointId)) err(`${tag} triggers on unknown checkpoint ${e.triggerCheckpointId}`);
+        break;
       case 'wind':
       case 'tide':
         if (!inBounds(e.from) || !inBounds(e.to)) err(`${tag} out of bounds`);
@@ -122,6 +126,7 @@ export const validateLevel = (level: LevelData): ValidationIssue[] => {
       case 'star':
       case 'key':
       case 'lantern':
+      case 'flag':
       case 'prism':
       case 'bumper':
         if (!inBounds(e.pos)) err(`${tag} out of bounds`);

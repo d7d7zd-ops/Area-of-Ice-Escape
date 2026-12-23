@@ -73,6 +73,7 @@ export class LevelManager implements Terrain {
   }
 
   private collapsed(tx: number, ty: number): boolean {
+    if (this.world.collapses.length && this.world.goneAt(tx, ty)) return true;
     if (this.level.grid[ty]?.[tx] !== TileType.CrackedIce) return false;
     return this.cracks.get(ty * this.level.width + tx)?.phase === 'collapsed';
   }

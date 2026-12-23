@@ -52,7 +52,8 @@ export const simStep = (lv: LevelManager, p: PlayerPhysics, input: SteerInput, d
     else if (ev === 'hop-ready') out.push({ kind: 'hop-ready' });
     else if (ev === 'land') out.push({ kind: 'land' });
     else if (ev === 'fall') {
-      out.push({ kind: 'death', cause: 'fall' });
+      // The crumbling track counts as an avalanche: a rescue would only drop you again.
+      out.push({ kind: 'death', cause: lv.world.goneAt(Math.floor(p.pos.x), Math.floor(p.pos.y)) ? 'avalanche' : 'fall' });
       return;
     }
   }

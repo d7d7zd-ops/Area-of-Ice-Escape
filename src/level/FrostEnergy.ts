@@ -4,10 +4,10 @@ import type { LevelManager } from './LevelManager';
 import { TileType, type Vec2 } from './types';
 
 /**
- * Campaign levels in the Frost Energy trial (saws, bends, nitro with the hop) and the style points
+ * Campaign levels in the Frost Energy trial (saws, bends, nitro) and the style points
  * for an S: the best of the edge-riding lines the solver bot survives, so it is reachable.
  */
-const S_POINTS: Record<number, number> = { 102: 4700, 106: 6100, 201: 2400 };
+const S_POINTS: Record<number, number> = { 102: 4700, 108: 3900, 201: 2400 };
 export const FROST_LEVELS: readonly number[] = Object.keys(S_POINTS).map(Number);
 
 // ---- Tuning ----

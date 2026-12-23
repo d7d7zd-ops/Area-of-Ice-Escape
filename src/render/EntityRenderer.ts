@@ -73,6 +73,7 @@ export class EntityRenderer {
     }
 
     for (const sp of w.spikes) {
+      if (w.goneAt(Math.floor(sp.cfg.pos.x), Math.floor(sp.cfg.pos.y))) continue;
       const { x, y } = sp.cfg.pos;
       const r = sp.cfg.radius;
       // Steel vent plate with slots
@@ -256,6 +257,7 @@ export class EntityRenderer {
     const ctx = this.ctx;
 
     for (const sp of w.spikes) {
+      if (w.goneAt(Math.floor(sp.cfg.pos.x), Math.floor(sp.cfg.pos.y))) continue;
       if (sp.phase !== 'active') continue;
       const { x, y } = sp.cfg.pos;
       const r = sp.cfg.radius;
@@ -553,6 +555,28 @@ export class EntityRenderer {
       ctx.ellipse(-0.1, -0.12, 0.06, 0.035, -0.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+    }
+  }
+
+  /** Trail flags. Drawn over the whiteout: they are what you steer by. */
+  drawFlags(w: EntityWorld, time: number): void {
+    const ctx = this.ctx;
+    for (const { x, y } of w.flags) {
+      const wave = Math.sin(time * 7 + x * 2 + y);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#3A2417';
+      ctx.lineWidth = 0.13;
+      line(ctx, x, y, x, y - 0.95);
+      ctx.fillStyle = '#FF9A1F';
+      ctx.lineWidth = 0.07;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 0.95);
+      ctx.quadraticCurveTo(x + 0.3, y - 0.95 + wave * 0.08, x + 0.62, y - 0.72 + wave * 0.1);
+      ctx.quadraticCurveTo(x + 0.3, y - 0.55 + wave * 0.06, x, y - 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
   }
 

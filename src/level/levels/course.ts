@@ -1,18 +1,21 @@
 import type { BotRoute, BotStep } from '../Bot';
 import { along } from '../Bot';
-import { TileType, type CheckpointDef, type EntityConfig, type LevelData, type Vec2 } from '../types';
+import { TileType, type CheckpointDef, type EntityConfig, type LevelData, type Storm, type Vec2 } from '../types';
 import { GridBuilder, smoothPath } from './builder';
 
 export interface LevelDef {
   data: LevelData;
   /** Reference route for the solver bot and the title demo. */
   route: BotRoute;
+  /** The same course over its shortcuts, if it has any. */
+  fast?: BotRoute;
 }
 
 type Meta = Pick<LevelData, 'id' | 'chapter' | 'name' | 'theme' | 'unlockHop' | 'parTime'> & {
   width: number;
   height: number;
   silverMaxDeaths?: number;
+  storm?: Storm;
 };
 
 /**
@@ -25,12 +28,43 @@ export class Course {
   private readonly cps: CheckpointDef[] = [];
   private readonly ents: EntityConfig[] = [];
   private readonly route: BotRoute = [];
+  /** The same course over its shortcuts. */
+  private readonly fast: BotRoute = [];
+  private leg: 'both' | 'main' | 'fast' = 'both';
+  private forked = false;
   private coins: Vec2[] = [];
   private readonly nitroPaths: Vec2[][] = [];
   private starId = 0;
 
   constructor(private readonly meta: Meta) {
     this.b = new GridBuilder(meta.width, meta.height);
+  }
+
+  private rec(...steps: BotStep[]): void {
+    if (this.leg !== 'fast') this.route.push(...steps);
+    if (this.leg !== 'main') this.fast.push(...steps);
+  }
+
+  /** Two ways to the next pad: the normal one, and a riskier shortcut. */
+  fork(main: () => void, shortcut: () => void): this {
+    this.forked = true;
+    this.leg = 'main';
+    main();
+    this.leg = 'fast';
+    shortcut();
+    this.leg = 'both';
+    return this;
+  }
+
+  /**
+   * Shortcut inside a U-turn: two floes with crystals between a lane at `y` and the pad 14 tiles
+   * below it. Turn off early, hop, hop, hop.
+   */
+  rungs(x: number, y: number): this {
+    const t = Math.floor(y);
+    this.b.rect(x - 1, t + 4, x + 1, t + 6, TileType.Ice).rect(x - 1, t + 9, x + 1, t + 10, TileType.Ice);
+    this.ents.push({ type: 'crystal', pos: { x: x + 0.5, y: t + 5.4 } }, { type: 'crystal', pos: { x: x + 0.5, y: t + 9.8 } });
+    return this.via([x + 0.5, t + 5.5, 0.8], [x + 0.5, t + 10, 0.8]);
   }
 
   /** 4×4 snow pad centred on integer (x, y). First pad is the spawn. Adds a bot stop. */
@@ -40,14 +74,14 @@ export class Course {
     const cp: CheckpointDef = { id: this.spawn ? this.cps.length + 1 : 0, pos: { x, y }, facing };
     if (!this.spawn) this.spawn = cp;
     else this.cps.push(cp);
-    this.route.push({ to: { x, y }, stop: true, cp: true });
+    this.rec({ to: { x, y }, stop: true, cp: true });
     return this;
   }
 
   /** Paint a smooth lane over void only (never over pads / special tiles); route follows it. */
   lane(pts: Vec2[], width: number, tile: TileType = TileType.Ice, opts: { route?: boolean; spacing?: number } = {}): this {
     this.b.corridor(pts, width, tile, TileType.Void);
-    if (opts.route !== false) this.route.push(...along(pts, opts.spacing ?? 1.2));
+    if (opts.route !== false) this.rec(...along(pts, opts.spacing ?? 1.2));
     return this;
   }
 
@@ -70,7 +104,7 @@ export class Course {
 
   /** Raw bot steps. */
   go(...steps: BotStep[]): this {
-    this.route.push(...steps);
+    this.rec(...steps);
     return this;
   }
 
@@ -82,7 +116,7 @@ export class Course {
     const l = Math.hypot(dx, dy);
     const ux = dx / l;
     const uy = dy / l;
-    this.route.push({
+    this.rec({
       to: { x: ex + ux * 3, y: ey + uy * 3 },
       until: (_w, p) => (p.pos.x - ex) * ux + (p.pos.y - ey) * uy >= -lead,
       hop: true,
@@ -105,7 +139,7 @@ export class Course {
 
   /** Bot aims at these points in order. */
   via(...pts: [number, number, number?][]): this {
-    for (const [x, y, r] of pts) this.route.push({ to: { x, y }, r: r ?? 1.0 });
+    for (const [x, y, r] of pts) this.rec({ to: { x, y }, r: r ?? 1.0 });
     return this;
   }
 
@@ -143,10 +177,12 @@ export class Course {
         spawn: this.spawn,
         checkpoints: this.cps,
         entities: this.ents,
+        ...(m.storm ? { storm: m.storm } : {}),
         ...(this.coins.length ? { guideCoins: this.coins } : {}),
         ...(this.nitroPaths.length ? { nitroPaths: this.nitroPaths } : {}),
       },
       route: this.route,
+      ...(this.forked ? { fast: this.fast } : {}),
     };
   }
 }

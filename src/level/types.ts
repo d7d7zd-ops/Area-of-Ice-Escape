@@ -88,6 +88,18 @@ export type EntityConfig =
       width: number;
     }
   | {
+      type: 'collapse'; // the track itself crumbles away along `path`, right behind the skater
+      path: Vec2[];
+      width: number; // tiles within width / 2 of the path go
+      speed: number;
+      headStart: number; // tiles between the skater's start and the first break
+      triggerCheckpointId: number;
+    }
+  | {
+      type: 'flag'; // trail marker: the only thing that shows through a whiteout
+      pos: Vec2;
+    }
+  | {
       type: 'wind'; // Frozen Wilds: gusts that push the skater sideways
       from: Vec2; // zone corners
       to: Vec2;
@@ -144,4 +156,20 @@ export interface LevelData {
   nitroPaths?: Vec2[][];
   /** Night level: only the kitten and lit lanterns give light. */
   dark?: boolean;
+  /** Blizzard level: whiteouts come and go. Only flags, the kitten and danger show through. */
+  storm?: Storm;
 }
+
+export interface Storm {
+  cycleTime: number;
+  /** Whiteout length, at the end of each cycle. */
+  blowTime: number;
+}
+
+/** How long a whiteout takes to close in and to clear. */
+const STORM_RAMP = 0.7;
+/** 0 clear air .. 1 whiteout. */
+export const stormPower = (s: Storm, clock: number): number => {
+  const into = (clock % s.cycleTime) - (s.cycleTime - s.blowTime);
+  return Math.max(0, Math.min(1, into / STORM_RAMP, (s.blowTime - into) / STORM_RAMP));
+};

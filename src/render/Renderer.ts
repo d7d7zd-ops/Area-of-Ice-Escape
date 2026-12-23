@@ -9,7 +9,7 @@ import { drawTrail, type Trail } from './TrailRenderer';
 import type { Camera } from '../engine/Camera';
 import type { HopButton } from '../engine/InputManager';
 import { nitroFlow } from '../level/NitroFlow';
-import { TileType, type LevelData, type Vec2 } from '../level/types';
+import { TileType, stormPower, type LevelData, type Vec2 } from '../level/types';
 import type { EntityWorld } from '../level/EntityWorld';
 import type { CrackState } from '../level/LevelManager';
 import { CRACK_DELAY, CRACK_RESTORE } from '../config/constants';
@@ -22,6 +22,15 @@ export interface FxItem {
   life: number;
   color: string;
   text: string;
+}
+
+/** A crumbling track glows and cracks this far ahead of the break, and falls over this many tiles behind it. */
+const WARN_TILES = 3.5;
+const FALL_TILES = 2.6;
+interface BrokenTile {
+  x: number;
+  y: number;
+  ahead: number;
 }
 
 /** Everything the renderer needs for one frame (interpolated already). */
@@ -130,7 +139,20 @@ export class Renderer {
     const s = cam.scale;
     ctx.setTransform(this.dpr * s, 0, 0, this.dpr * s, -cam.left * s * this.dpr, -cam.top * s * this.dpr);
     this.baker.prepare(view.level, pal, s * this.dpr);
+    const broken = this.brokenTiles(cam, view);
+    if (broken.length) {
+      // Cut the fallen tiles out of the baked track.
+      ctx.save();
+      const keep = new Path2D();
+      keep.rect(cam.left - 1, cam.top - 1, this.w / s + 2, this.h / s + 2);
+      for (const k of this.fallenCells(broken, view)) keep.rect(k % view.level.width, Math.floor(k / view.level.width), 1, 1);
+      ctx.clip(keep, 'evenodd');
+    }
     this.baker.draw(ctx, cam.left, cam.top, this.w / s, this.h / s);
+    if (broken.length) {
+      ctx.restore();
+      this.drawBreak(broken, view.time);
+    }
     this.drawLiveTiles(cam, view, pal);
     this.ents.drawGround(view.world, pal, view.time, this.baker.coast);
     this.drawCoins(view);
@@ -141,7 +163,13 @@ export class Renderer {
     this.drawGhost(view);
     this.drawPlayer(view);
     this.ents.drawAvalanches(view.world, pal, view.time);
-    if (view.level.dark) this.drawNight(cam, view);
+    if (view.level.dark) this.drawVeil(cam, view, 'rgba(2,12,18,0.86)', 5.2);
+    const white = view.level.storm ? stormPower(view.level.storm, view.world.clock) : 0;
+    if (white > 0) {
+      this.drawVeil(cam, view, `rgba(228,239,250,${0.97 * white})`, 3.4);
+      this.drawBlizzard(cam, view.time, white);
+    }
+    this.ents.drawFlags(view.world, view.time);
     this.drawFx(view);
 
     // Screen-space UI.
@@ -167,8 +195,101 @@ export class Renderer {
 
   private night: HTMLCanvasElement | null = null;
 
-  /** Darkness with soft holes around the kitten, lit lanterns, the active checkpoint and hazards. */
-  private drawNight(cam: Camera, view: FrameView): void {
+  /** Tiles a collapse has taken (ahead < 0, in tiles) or is about to take. */
+  private brokenTiles(cam: Camera, view: FrameView): BrokenTile[] {
+    const out: BrokenTile[] = [];
+    const W = view.level.width;
+    for (const c of view.world.collapses) {
+      if (c.state === 'idle' || c.front <= -WARN_TILES) continue;
+      const x1 = cam.left + cam.viewW / cam.scale + 1;
+      const y1 = cam.top + cam.viewH / cam.scale + 1;
+      for (const [k, d] of c.tiles) {
+        const ahead = d - c.front;
+        if (ahead > WARN_TILES || (ahead > 0 && c.state !== 'running')) continue;
+        const x = k % W;
+        const y = (k - x) / W;
+        if (x < cam.left - 2 || y < cam.top - 2 || x > x1 || y > y1) continue;
+        out.push({ x, y, ahead });
+      }
+    }
+    return out;
+  }
+
+  /** Fallen tiles plus the empty cells around them that only held their rims and side walls. */
+  private fallenCells(tiles: readonly BrokenTile[], view: FrameView): Set<number> {
+    const { grid, width: W, height: H } = view.level;
+    const out = new Set<number>();
+    const standing = (x: number, y: number): boolean => (grid[y]?.[x] ?? TileType.Void) !== TileType.Void && !view.world.goneAt(x, y);
+    const around = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => [dx, dy] as const));
+    for (const b of tiles) {
+      if (b.ahead >= 0) continue;
+      for (const [dx, dy] of around) {
+        const x = b.x + dx;
+        const y = b.y + dy;
+        if (x < 0 || y < 0 || x >= W || y >= H || out.has(y * W + x)) continue;
+        if (!dx && !dy) out.add(y * W + x);
+        else if (!around.some(([ex, ey]) => (!dx || !dy ? !ex || !ey : true) && standing(x + ex, y + ey))) out.add(y * W + x);
+      }
+    }
+    return out;
+  }
+
+  /** Cracks and heat just ahead of the break, plates tumbling into the lava just behind it. */
+  private drawBreak(tiles: readonly BrokenTile[], time: number): void {
+    const ctx = this.ctx;
+    for (const { x, y, ahead } of tiles) {
+      if (ahead >= 0) {
+        const sev = 1 - ahead / WARN_TILES;
+        ctx.save();
+        ctx.clip(this.baker.coast);
+        ctx.fillStyle = `rgba(255,105,15,${0.8 * sev * (0.8 + 0.2 * Math.sin(time * 20 + x))})`;
+        ctx.fillRect(x, y, 1, 1);
+        drawCrackPattern(ctx, x, y, sev);
+        ctx.restore();
+      } else if (ahead > -FALL_TILES) {
+        const f = -ahead / FALL_TILES;
+        const g = ctx.createRadialGradient(x + 0.5, y + 0.6, 0, x + 0.5, y + 0.6, 1);
+        g.addColorStop(0, `rgba(255,150,40,${0.6 * (1 - f)})`);
+        g.addColorStop(1, 'rgba(255,90,10,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(x - 0.5, y - 0.4, 2, 2);
+        const q = 0.92 * (1 - 0.65 * f);
+        ctx.save();
+        ctx.globalAlpha = 1 - f * f;
+        ctx.translate(x + 0.5, y + 0.5 + f * f * 0.9);
+        ctx.rotate(((x * 7 + y * 13) % 5 - 2) * 0.35 * f);
+        ctx.fillStyle = '#2C5364';
+        roundRect(ctx, -q / 2, -q / 2 + 0.14, q, q, 0.12);
+        ctx.fill();
+        ctx.fillStyle = shade('#74EBD5', -0.55 * f);
+        roundRect(ctx, -q / 2, -q / 2, q, q, 0.12);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  /** Driving snow over the whiteout, in screen space. */
+  private drawBlizzard(cam: Camera, time: number, power: number): void {
+    const ctx = this.ctx;
+    const w = this.w / cam.scale;
+    const h = this.h / cam.scale;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 0.05;
+    ctx.strokeStyle = `rgba(150,180,212,${0.55 * power})`;
+    ctx.beginPath();
+    for (let i = 0; i < 70; i++) {
+      const v = 14 + (i % 7) * 2.5;
+      const x = cam.left + ((((i * 5.37 + time * v - cam.left) % (w + 3)) + w + 3) % (w + 3)) - 1.5;
+      const y = cam.top + ((((i * 3.91 + time * v * 0.22 - cam.top) % (h + 2)) + h + 2) % (h + 2)) - 1;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 0.5 - (i % 4) * 0.2, y - 0.14);
+    }
+    ctx.stroke();
+  }
+
+  /** Darkness or whiteout, with soft holes around the kitten, lit lanterns, the active checkpoint and hazards. */
+  private drawVeil(cam: Camera, view: FrameView, color: string, sight: number): void {
     const K = 6; // light is soft: a sixth of the resolution is plenty
     const c = (this.night ??= document.createElement('canvas'));
     const w = Math.ceil(this.w / K);
@@ -180,7 +301,7 @@ export class Renderer {
     const n = c.getContext('2d')!;
     n.globalCompositeOperation = 'source-over';
     n.clearRect(0, 0, w, h);
-    n.fillStyle = 'rgba(2,12,18,0.86)';
+    n.fillStyle = color;
     n.fillRect(0, 0, w, h);
     n.globalCompositeOperation = 'destination-out';
     const s = cam.scale / K;
@@ -196,7 +317,7 @@ export class Renderer {
       n.fillStyle = g;
       n.fillRect(x - q, y - q, q * 2, q * 2);
     };
-    light(view.player.pos, 5.2 * view.player.light, 1);
+    light(view.player.pos, sight * view.player.light, 1);
     for (const l of view.world.lanterns) light(l.cfg.pos, 1.2 + 4.6 * l.glow, 0.35 + 0.65 * l.glow);
     for (const cp of [view.level.spawn, ...view.level.checkpoints]) light(cp.pos, 3.4, cp.id === view.activeCheckpointId ? 1 : 0.5);
     // Danger always glows a little: the dark hides the way, never what kills you.
@@ -236,6 +357,7 @@ export class Renderer {
       const row = g[y]!;
       for (let x = x0; x <= x1; x++) {
         const tt = row[x]!;
+        if (view.world.collapses.length && view.world.goneAt(x, y)) continue;
         if (tt === TileType.NitroIce) {
           // White chevrons scrolling along the lane, fading at both ends of their tile.
           const off = (t * 2.2 + (x % 2) * 0.5) % 1;

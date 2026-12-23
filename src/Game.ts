@@ -418,6 +418,8 @@ export class Game {
       const d = (p.pos.x - a.pos.x) * a.cfg.direction.x + (p.pos.y - a.pos.y) * a.cfg.direction.y;
       rumble = Math.max(rumble, 1 - Math.min(1, Math.max(0, d) / 9));
     }
+    const gap = this.levels.world.breakBehind(p.pos);
+    if (gap !== null) rumble = Math.max(rumble, 1 - Math.min(1, gap / 9));
     sound.updateRumble(rumble);
     this.zoneSounds();
   }

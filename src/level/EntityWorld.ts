@@ -1,8 +1,9 @@
 import { CRYSTAL_PICKUP_R, HITBOX_R, VISUAL_R } from '../config/constants';
 import { NO_PERK, type Perk } from '../config/perks';
 import { circleSegOverlap, pointInRect } from '../physics/Collision';
+import { pointsAlong } from './levels/builder';
 import { PathMotion } from './PathMotion';
-import type { CheckpointDef, EntityConfig, LevelData, PrismColor, Vec2 } from './types';
+import { TileType, type CheckpointDef, type EntityConfig, type LevelData, type PrismColor, type Vec2 } from './types';
 
 type Cfg<T extends EntityConfig['type']> = Extract<EntityConfig, { type: T }>;
 
@@ -60,6 +61,16 @@ export interface AvalancheRT {
   /** Front-line centre. */
   pos: Vec2;
   armT: number;
+}
+
+export interface CollapseRT {
+  cfg: Cfg<'collapse'>;
+  state: 'idle' | 'armed' | 'running' | 'done';
+  /** Path distance of the break, in tiles. */
+  front: number;
+  armT: number;
+  /** Tile key → path distance at which that tile goes. */
+  tiles: ReadonlyMap<number, number>;
 }
 
 export interface WindRT {
@@ -128,6 +139,8 @@ export class EntityWorld {
   readonly gates: GateRT[] = [];
   readonly stars: StarRT[] = [];
   readonly avalanches: AvalancheRT[] = [];
+  readonly collapses: CollapseRT[] = [];
+  readonly flags: Vec2[] = [];
   readonly winds: WindRT[] = [];
   readonly tides: TideRT[] = [];
   readonly lanterns: LanternRT[] = [];
@@ -146,8 +159,10 @@ export class EntityWorld {
   private committedKeys = new Set<string>();
   private committedStars = new Set<number>();
   private bumperLock = 0;
+  private readonly width: number;
 
   constructor(level: LevelData) {
+    this.width = level.width;
     for (const e of level.entities) {
       switch (e.type) {
         case 'saw':
@@ -189,6 +204,12 @@ export class EntityWorld {
         case 'avalanche':
           this.avalanches.push({ cfg: e, state: 'idle', pos: { ...e.startPos }, armT: 0 });
           break;
+        case 'collapse':
+          this.collapses.push({ cfg: e, state: 'idle', front: -e.headStart, armT: 0, tiles: tilesAlong(level, e) });
+          break;
+        case 'flag':
+          this.flags.push(e.pos);
+          break;
         case 'wind':
           this.winds.push({ cfg: e, power: 0, warn: 0 });
           break;
@@ -206,7 +227,7 @@ export class EntityWorld {
           break;
       }
     }
-    this.rewindOnRespawn = this.avalanches.length > 0;
+    this.rewindOnRespawn = this.avalanches.length + this.collapses.length > 0;
     this.pose(0);
   }
 
@@ -234,6 +255,29 @@ export class EntityWorld {
         a.pos.y += a.cfg.direction.y * a.cfg.speed * this.perk.avalanche * dt;
       }
     }
+    for (const c of this.collapses) {
+      if (c.state === 'armed') {
+        c.armT += dt;
+        if (c.armT >= AVALANCHE_GRACE || playerMoving) c.state = 'running';
+      }
+      if (c.state === 'running') c.front += c.cfg.speed * this.perk.avalanche * dt;
+    }
+  }
+
+  /** Has the track crumbled away at this tile? */
+  goneAt(tx: number, ty: number): boolean {
+    const k = ty * this.width + tx;
+    return this.collapses.some((c) => c.front > (c.tiles.get(k) ?? Infinity));
+  }
+
+  /** Tiles between a running break and p, or null when none is after it. */
+  breakBehind(p: Vec2): number | null {
+    const k = Math.floor(p.y) * this.width + Math.floor(p.x);
+    for (const c of this.collapses) {
+      const d = c.tiles.get(k);
+      if (c.state === 'running' && d !== undefined) return Math.max(0, d - c.front);
+    }
+    return null;
   }
 
   /** Recompute positions from the clock (dt only used for raft velocity). */
@@ -435,6 +479,19 @@ export class EntityWorld {
         a.state = 'done';
       }
     }
+    this.armCollapse(cp);
+  }
+
+  private armCollapse(cp: CheckpointDef): void {
+    for (const c of this.collapses) {
+      if (c.cfg.triggerCheckpointId === cp.id) {
+        c.state = 'armed';
+        c.armT = 0;
+        c.front = -c.cfg.headStart;
+      } else if (c.state !== 'idle') {
+        c.state = 'done'; // what fell stays gone
+      }
+    }
   }
 
   /** Respawn at `cp`: revert unbanked pickups, re-arm the segment's avalanche, refill crystals. */
@@ -460,6 +517,7 @@ export class EntityWorld {
         a.state = 'done';
       }
     }
+    this.armCollapse(cp);
     this.pose(0);
   }
 
@@ -478,9 +536,34 @@ export class EntityWorld {
       a.state = 'idle';
       a.pos = { ...a.cfg.startPos };
     }
+    for (const c of this.collapses) {
+      c.state = 'idle';
+      c.front = -c.cfg.headStart;
+    }
     this.resetToCheckpoint(spawn);
   }
 }
+
+/** Ice tiles a collapse takes, each with the path distance at which it goes (a little ragged). */
+const tilesAlong = (level: LevelData, e: Cfg<'collapse'>): Map<number, number> => {
+  const s = pointsAlong(e.path, 0.25);
+  const best = new Map<number, [number, number]>(); // key → [distance to path, path distance]
+  const hw = e.width / 2;
+  let run = 0;
+  for (let i = 0; i < s.length; i++) {
+    const p = s[i]!;
+    if (i) run += Math.hypot(p.x - s[i - 1]!.x, p.y - s[i - 1]!.y);
+    for (let y = Math.floor(p.y - hw); y <= p.y + hw; y++)
+      for (let x = Math.floor(p.x - hw); x <= p.x + hw; x++) {
+        const t = level.grid[y]?.[x] ?? TileType.Void;
+        if (t === TileType.Void || t === TileType.Snow || t === TileType.Finish) continue;
+        const d = Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y);
+        const k = y * level.width + x;
+        if (d <= hw && d < (best.get(k)?.[0] ?? Infinity)) best.set(k, [d, run]);
+      }
+  }
+  return new Map([...best].map(([k, [, d]]) => [k, d + ((k * 7919) % 10) * 0.08]));
+};
 
 const near = (a: Vec2, b: Vec2, r: number): boolean => {
   const dx = a.x - b.x;

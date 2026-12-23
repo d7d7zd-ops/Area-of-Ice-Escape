@@ -76,17 +76,17 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
       hand(1),
       hand(2),
       hand(world1Hand.snowdriftSaws()),
-      hand(3),
-      hand(4),
-      hand(world1Hand.frostbiteBends()),
-      hand(5),
       hand(6),
+      hand(4),
+      hand(3),
+      hand(5),
+      hand(world1Hand.frostbiteBends()),
       gen('Blizzard Gaps', 0.3, 'stairs', ['wind', 'gaps', 'saws', 'fork']),
       hand(7),
       gen('Cracking Pond', 0.35, 'spiral', ['cracked', 'ring', 'air', 'spikes']),
       hand(8),
       hand(world1Hand.auroraLeap()),
-      gen('Whiteout Run', 0.45, 'switchback', ['wind', 'vault', 'nitro', 'cracked', 'gaps', 'sweepers']),
+      hand(world1Hand.whiteoutRun()),
       hand(world1Hand.frostKingsGate()),
     ],
   },
@@ -106,7 +106,7 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
       hand(world2Hand.eruption()),
       gen('Furnace Maze', 0.6, 'spiral', ['vault', 'tide', 'ring', 'laser', 'air']),
       gen('Obsidian Rush', 0.65, 'switchback', ['pinball', 'tide', 'nitro', 'fork', 'laser']),
-      gen('Pyroclast', 0.65, 'tower', ['nitro', 'air', 'cracked', 'spikes'], { avalanche: true }),
+      hand(world2Hand.pyroclast()),
       hand(world2Hand.heartOfTheVolcano()),
     ],
   },
@@ -166,8 +166,12 @@ export const WORLDS: WorldDef[] = RAW.map(({ meta, entries }) => ({
 /** Levels whose layout comes from the generator. */
 export const GENERATED_IDS: readonly number[] = [...ENTRY].filter(([, v]) => v.e.kind === 'gen').map(([id]) => id);
 
-/** Storage key of a level's ghost. Generated levels were rebuilt once: their old ghosts fit no more. */
-export const ghostKeyOf = (id: number, hard: boolean): string => `L${id}${hard ? 'h' : ''}${GENERATED_IDS.includes(id) ? '.2' : ''}`;
+/** Levels rebuilt or moved in the second campaign pass: older times and ghosts fit no more. */
+export const REBUILT_IDS: readonly number[] = [101, 103, 104, 105, 106, 107, 108, 114, 214];
+
+/** Storage key of a level's ghost. Rebuilt levels get a new one. */
+export const ghostKeyOf = (id: number, hard: boolean): string =>
+  `L${id}${hard ? 'h' : ''}${REBUILT_IDS.includes(id) ? '.3' : GENERATED_IDS.includes(id) ? '.2' : ''}`;
 
 export const LEVEL_COUNT = WORLDS.reduce((n, w) => n + w.levels.length, 0);
 export const worldOf = (id: number): WorldDef => WORLDS[Math.floor(id / 100) - 1]!;
@@ -184,6 +188,8 @@ export const nextLevelId = (id: number): number | null => {
 export interface CampaignLevel {
   data: LevelData;
   route: BotRoute;
+  /** The same course over its shortcuts, if it has any. */
+  fast?: BotRoute;
   /** Simulation speed used for Hard mode. */
   hardScale: number;
 }
@@ -213,7 +219,7 @@ export const getLevel = (id: number, opts: { fresh?: boolean } = {}): CampaignLe
         }
       }
     }
-    out = { data, route: e.def.route, hardScale };
+    out = { data, route: e.def.route, hardScale, ...(e.def.fast ? { fast: e.def.fast } : {}) };
     if (opts.fresh) bakedOut.set(id, { attempt: 0, par: data.parTime, hardScale });
   } else {
     const spec: GenSpec = {

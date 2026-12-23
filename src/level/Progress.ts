@@ -1,6 +1,6 @@
 import { HALOS, SKINS, TRAILS, type HaloId, type RunMode, type SkinId, type TrailId, type UnlockRule } from '../config/cosmetics';
 import { Storage } from '../engine/Storage';
-import { GENERATED_IDS } from './campaign/worlds';
+import { GENERATED_IDS, REBUILT_IDS } from './campaign/worlds';
 import type { LevelData } from './types';
 
 export type Medal = 'bronze' | 'silver' | 'gold' | 'platinum';
@@ -122,7 +122,7 @@ export class Progress {
     const raw = Storage.get<(Partial<Omit<SaveData, 'v'>> & { v?: number }) | null>('save', null);
     this.d = { ...fresh(), ...(raw ?? {}), v: 2 } as SaveData;
     if (raw && raw.v === 1) {
-      // v1 had 15 levels with ids 1..15: move their records to the four-world campaign ids.
+      // v1 had 15 levels with ids 1..15 (reordered further down): move their records to the four-world campaign ids.
       const map: Record<string, number> = { 1: 101, 2: 102, 3: 104, 4: 105, 5: 107, 6: 108, 7: 110, 8: 112, 9: 301, 10: 304, 11: 201, 12: 204, 13: 206, 14: 209, 15: 414 };
       const levels: Record<string, LevelRecord> = {};
       for (const [k, r] of Object.entries(raw.levels ?? {})) if (map[k]) levels[map[k]!] = r;
@@ -169,6 +169,22 @@ export class Progress {
         }
       }
       this.d.hints.push('levels-2');
+      this.save();
+    }
+    // The first ten levels were reordered so the hop comes early, and some were rebuilt: records move
+    // along with their level. Clears, medals and stars stay; old times and ghosts go.
+    if (!this.d.hints.includes('levels-3')) {
+      const from: Record<number, number> = { 104: 108, 106: 104, 108: 106 };
+      const old = { ...this.d.levels };
+      for (const id of REBUILT_IDS) {
+        for (const suffix of ['', 'h']) {
+          const r = old[`${from[id] ?? id}${suffix}`];
+          if (r) this.d.levels[`${id}${suffix}`] = { ...r, bestTime: null, bestDeaths: null, ...(r.style ? { style: 0 } : {}) };
+          else delete this.d.levels[`${id}${suffix}`];
+          for (const v of ['', '.2']) Storage.remove(`ghost.L${id}${suffix}${v}`);
+        }
+      }
+      this.d.hints.push('levels-3');
       this.save();
     }
   }

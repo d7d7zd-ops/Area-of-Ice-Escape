@@ -5,7 +5,7 @@ import { Course, type LevelDef, bumper, crystalAt, laser, raft } from './course'
 /** Mechanics that get a practice room before the first level using them. */
 export type Lesson = 'nitro' | 'hop' | 'crystal' | 'cracked' | 'avalanche' | 'laser' | 'bumper' | 'raft' | 'curse' | 'wind' | 'tide' | 'bridge';
 /** Mechanics simple enough for a one-line tip. */
-export type Tip = 'saw' | 'key' | 'spike' | 'lantern';
+export type Tip = 'saw' | 'key' | 'spike' | 'lantern' | 'storm' | 'collapse';
 
 export interface LessonDef {
   title: string;
@@ -30,7 +30,7 @@ const home = (c: Course): void => {
 
 export const LESSONS: Record<Lesson, LessonDef> = {
   nitro: {
-    title: 'Blue ice', intro: 107,
+    title: 'Blue ice', intro: 201,
     text: 'You go much <b>faster</b> and turn wider. Steer <b>early</b>!',
     build(c) {
       const pts = [{ x: 9, y: Y }, { x: 13, y: Y }, { x: 18, y: 6 }, { x: 25, y: 11 }, { x: 33, y: Y }];
@@ -41,7 +41,7 @@ export const LESSONS: Record<Lesson, LessonDef> = {
     },
   },
   hop: {
-    title: 'Hop unlocked!', intro: 108,
+    title: 'Hop unlocked!', intro: 104,
     text: '<b>Click</b> or press <b>Space</b> to blink over gaps. The ring around you shows the recharge.',
     touch: 'Tap <b>HOP</b> (or a 2nd finger) to blink over gaps. The ring around you shows the recharge.',
     build(c) {
@@ -51,7 +51,7 @@ export const LESSONS: Record<Lesson, LessonDef> = {
     },
   },
   crystal: {
-    title: 'Energy crystal', intro: 109,
+    title: 'Energy crystal', intro: 105,
     text: 'Grabbing it <b>recharges your hop</b>, even in mid-air. Hop, grab, <b>hop again</b>!',
     build(c) {
       lane(c);
@@ -69,7 +69,7 @@ export const LESSONS: Record<Lesson, LessonDef> = {
     },
   },
   avalanche: {
-    title: 'Avalanche', intro: 115,
+    title: 'Avalanche', intro: 107, late: true,
     text: 'It chases you as soon as you move. <b>Don\'t stop</b> and take the short line!',
     build(c) {
       lane(c);
@@ -161,9 +161,11 @@ export const LESSONS: Record<Lesson, LessonDef> = {
 
 export const TIPS: Record<Tip, { text: string; intro: number; late?: boolean }> = {
   saw: { text: '<b>Saws</b> follow a fixed path. Wait on the snow, then slip past', intro: 102 },
-  key: { text: 'Grab the <b>key</b> first: a locked gate is deadly', intro: 104 },
+  key: { text: 'Grab the <b>key</b> first: a locked gate is deadly', intro: 106 },
   spike: { text: '<b>Spikes</b> pop up when their ring fills. Cross right after they drop', intro: 105 },
   lantern: { text: 'It\'s dark! Pass the <b>wisps</b> to light the way: they stay lit, even after a fall', intro: 306, late: true },
+  storm: { text: 'Blizzard! When everything turns white, steer between the <b>orange flags</b>', intro: 114, late: true },
+  collapse: { text: 'The track <b>crumbles behind you</b>. Go, and don\'t look back!', intro: 214, late: true },
 };
 
 const LESSON_ORDER = Object.keys(LESSONS) as Lesson[];
@@ -172,6 +174,7 @@ const LESSON_ORDER = Object.keys(LESSONS) as Lesson[];
 export const mechanicsIn = (lv: LevelData): { lessons: Lesson[]; tips: Tip[] } => {
   const has = new Set<string>(lv.entities.map((e) => e.type));
   if (lv.unlockHop) has.add('hop');
+  if (lv.storm) has.add('storm');
   for (const row of lv.grid) {
     for (const t of row) {
       if (t === TileType.NitroIce) has.add('nitro');

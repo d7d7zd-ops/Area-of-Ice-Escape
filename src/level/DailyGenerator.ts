@@ -186,6 +186,8 @@ export const mirrorLevel = (lv: LevelData, route: BotRoute): { level: LevelData;
           return { ...e, from: mx(e.from), to: mx(e.to) };
         case 'wind':
           return { ...e, from: mx(e.from), to: mx(e.to), push: { x: -e.push.x, y: e.push.y } };
+        case 'collapse':
+          return { ...e, path: e.path.map(mx) };
         case 'avalanche':
           return { ...e, startPos: mx(e.startPos), direction: { x: -e.direction.x, y: e.direction.y } };
         default:

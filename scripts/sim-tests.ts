@@ -20,7 +20,7 @@ import { SKINS, TRAILS, type SkinId } from '../src/config/cosmetics';
 import { Storage } from '../src/engine/Storage';
 import { medalsFor, Progress } from '../src/level/Progress';
 import { GridBuilder } from '../src/level/levels/builder';
-import { TileType, type EntityConfig, type LevelData } from '../src/level/types';
+import { TileType, stormPower, type EntityConfig, type LevelData } from '../src/level/types';
 import { PlayerPhysics, type SteerInput } from '../src/physics/PlayerPhysics';
 
 let failures = 0;
@@ -401,7 +401,7 @@ const sim = (level: LevelData): Sim => {
     for (const m of [...ms.lessons, ...ms.tips]) if (!first.has(m)) first.set(m, l.id);
   }
   const off = [...first].filter(([m, id]) => (LESSONS[m as Lesson] ?? TIPS[m as Tip]).intro !== id);
-  check('practice: lessons come with the level that introduces the mechanic', first.size === 16 && !off.length, off.join(' '));
+  check('practice: lessons come with the level that introduces the mechanic', first.size === 18 && !off.length, off.join(' '));
 }
 
 // ---- Camera: road visible ahead, in seconds, once settled ----
@@ -521,10 +521,45 @@ const sim = (level: LevelData): Sim => {
 // ---- Generated campaign levels ----
 {
   const gens = GENERATED_IDS.map((id) => getLevel(id).data);
-  const uses = (t: EntityConfig['type'], w: number): number => gens.filter((l) => Math.floor(l.id / 100) === w && l.entities.some((e) => e.type === t)).length;
+  const all = WORLDS.flatMap((w) => w.levels.map((l) => getLevel(l.id).data));
+  const uses = (t: EntityConfig['type'], w: number): number => all.filter((l) => Math.floor(l.id / 100) === w && l.entities.some((e) => e.type === t)).length;
   check('worlds: each has its own mechanic', uses('wind', 1) >= 2 && uses('tide', 2) >= 3 && uses('lantern', 3) >= 3 && uses('bridge', 4) >= 5, [uses('wind', 1), uses('tide', 2), uses('lantern', 3), uses('bridge', 4)].join('/'));
   const vertical = gens.filter((l) => l.height > l.width).length;
   check('worlds: layouts vary', vertical >= 8 && vertical <= 24, `${vertical}/${gens.length} taller than wide`);
+}
+
+// ---- Collapsing track, whiteouts, shortcuts ----
+{
+  const path = [{ x: 6, y: 10 }, { x: 40, y: 10 }];
+  const crumble = (speed: number): LevelData => lane(TileType.Ice, [{ type: 'collapse', path, width: 6, speed, headStart: 2, triggerCheckpointId: 0 }]);
+  const slow = sim(crumble(3));
+  slow.run(4);
+  check('collapse: the track behind is gone, ahead it holds', slow.deaths.length === 0 && slow.lv.surfaceAt(7.5, 10.5) === TileType.Void && slow.lv.surfaceAt(slow.p.pos.x + 1, 10) === TileType.Ice, `${slow.deaths.join()} front ${slow.lv.world.collapses[0]!.front.toFixed(1)} x ${slow.p.pos.x.toFixed(1)} ${slow.lv.surfaceAt(7.5, 10.5)} ${slow.lv.surfaceAt(slow.p.pos.x + 1, 10)}`);
+  slow.lv.respawnReset();
+  check('collapse: a respawn restores the track', slow.lv.surfaceAt(7.5, 10.5) === TileType.Ice);
+  const fast = sim(crumble(9));
+  fast.run(4);
+  check('collapse: a faster break catches the skater', fast.deaths[0] === 'avalanche', fast.deaths.join());
+  const storm = { cycleTime: 6, blowTime: 2 };
+  check('storm: clear, white, clear again', stormPower(storm, 3.9) === 0 && stormPower(storm, 5) === 1 && stormPower(storm, 6.1) === 0);
+  const slowCuts = WORLDS.flatMap((w) => w.levels).flatMap((l) => {
+    const L = getLevel(l.id);
+    if (!L.fast) return [];
+    const f = solveLevel(L.data, L.fast);
+    return f.ok && f.best.time < solveLevel(L.data, L.route).best.time - 0.4 ? [] : [levelLabel(l.id)];
+  });
+  check('shortcuts: every one works and saves time', !slowCuts.length, slowCuts.join(' '));
+  check('hop: unlocked from 1-4 on', WORLDS[0]!.levels.every((l) => l.hop === l.id >= 104));
+}
+
+// ---- Old saves after the reorder ----
+{
+  const rec = (bestTime: number, stars: number[]) => ({ cleared: true, bestTime, bestDeaths: 0, medals: ['bronze', 'gold'], stars, plays: 1 });
+  Storage.set('save', { v: 2, hints: ['cat-hero', 'skins-2', 'trails-2', 'levels-2'], oneLife: {}, levels: { 101: rec(20, [0]), 102: rec(30, []), 103: rec(40, []), 104: rec(35, [1]), 105: rec(38, []), 106: rec(60, [0, 1, 2]) } });
+  const p = new Progress();
+  check('save: records follow their level through the reorder', p.record(106).stars.join() === '1' && p.record(108).stars.length === 3 && !p.record(104).cleared && p.record(108).bestTime === null && p.record(102).bestTime === 30 && p.record(106).medals.includes('gold'));
+  check('save: the next level is the new Ice Hop, and nothing cleared is locked', p.nextLevelId([101, 102, 103, 104, 105]) === 104 && p.isUnlocked(108) && new Progress().record(108).stars.length === 3);
+  Storage.remove('save');
 }
 
 // ---- World friends ----
