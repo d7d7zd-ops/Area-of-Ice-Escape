@@ -1,9 +1,9 @@
 import { CRYSTAL_PICKUP_R, HITBOX_R, VISUAL_R } from '../config/constants';
 import { NO_PERK, type Perk } from '../config/perks';
-import { circleSegOverlap, pointInRect } from '../physics/Collision';
+import { circleSegOverlap, pointInRect, pointSegDistSq } from '../physics/Collision';
 import { pointsAlong } from './levels/builder';
 import { PathMotion } from './PathMotion';
-import { TileType, type CheckpointDef, type EntityConfig, type LevelData, type PrismColor, type Vec2 } from './types';
+import { TileType, beatState, type CheckpointDef, type EntityConfig, type LevelData, type PrismColor, type Vec2 } from './types';
 
 type Cfg<T extends EntityConfig['type']> = Extract<EntityConfig, { type: T }>;
 
@@ -71,6 +71,26 @@ export interface CollapseRT {
   armT: number;
   /** Tile key → path distance at which that tile goes. */
   tiles: ReadonlyMap<number, number>;
+}
+
+export interface LeafRT {
+  cfg: Cfg<'leaf'>;
+  /** Seconds since it was first stood on, or null while fresh. */
+  t: number | null;
+}
+/** A lily pad holds this long, and is back after LEAF_BACK. */
+export const LEAF_HOLD = 1.1;
+export const LEAF_BACK = 5;
+
+export interface BeatRT {
+  cfg: Cfg<'beat'>;
+  /** Smoothed centre line. */
+  pts: Vec2[];
+  on: boolean;
+  /** Seconds until it switches. */
+  left: number;
+  /** 0 closed → 1 open (animation only). */
+  glow: number;
 }
 
 export interface WindRT {
@@ -141,6 +161,8 @@ export class EntityWorld {
   readonly avalanches: AvalancheRT[] = [];
   readonly collapses: CollapseRT[] = [];
   readonly flags: Vec2[] = [];
+  readonly beats: BeatRT[] = [];
+  readonly leaves: LeafRT[] = [];
   readonly winds: WindRT[] = [];
   readonly tides: TideRT[] = [];
   readonly lanterns: LanternRT[] = [];
@@ -207,6 +229,12 @@ export class EntityWorld {
         case 'collapse':
           this.collapses.push({ cfg: e, state: 'idle', front: -e.headStart, armT: 0, tiles: tilesAlong(level, e) });
           break;
+        case 'leaf':
+          this.leaves.push({ cfg: e, t: null });
+          break;
+        case 'beat':
+          this.beats.push({ cfg: e, pts: e.path.length < 3 ? e.path : pointsAlong(e.path, 0.5), on: false, left: 0, glow: 0 });
+          break;
         case 'flag':
           this.flags.push(e.pos);
           break;
@@ -244,6 +272,8 @@ export class EntityWorld {
     for (const c of this.crystals) if (c.cooldown > 0) c.cooldown = Math.max(0, c.cooldown - dt);
     for (const g of this.gates) g.openT = Math.max(0, Math.min(1, g.openT + (g.open ? dt : -dt) * 4));
     for (const l of this.lanterns) if (l.lit && l.glow < 1) l.glow = Math.min(1, l.glow + dt * 2);
+    for (const l of this.leaves) if (l.t !== null && (l.t += dt) >= LEAF_BACK) l.t = null;
+    for (const b of this.beats) b.glow = Math.max(0, Math.min(1, b.glow + (b.on ? dt : -dt) * 7));
     for (const b of this.bridges) b.glow = Math.max(0, Math.min(1, b.glow + (b.cfg.color === this.prism ? dt : -dt) * 6));
     for (const a of this.avalanches) {
       if (a.state === 'armed') {
@@ -291,6 +321,7 @@ export class EntityWorld {
       r.vel.x = dt > 0 ? (r.pos.x - px) / dt : 0;
       r.vel.y = dt > 0 ? (r.pos.y - py) / dt : 0;
     }
+    for (const b of this.beats) Object.assign(b, beatState(b.cfg, t));
     for (const sp of this.spikes) cycle(sp, t);
     for (const td of this.tides) cycle(td, t);
     for (const w of this.winds) {
@@ -319,6 +350,16 @@ export class EntityWorld {
       if (pointInRect({ x, y }, r.pos, r.cfg.size)) return r;
     }
     return null;
+  }
+
+  /** The floating lily pad under this point, if any. */
+  leafAt(x: number, y: number): LeafRT | null {
+    return this.leaves.find((l) => (l.t ?? 0) < LEAF_HOLD * this.perk.crack && Math.hypot(x - l.cfg.pos.x, y - l.cfg.pos.y) <= l.cfg.radius) ?? null;
+  }
+
+  /** Is an open beat tile under this point? */
+  beatAt(x: number, y: number): boolean {
+    return this.beats.some((b) => b.on && onBeat(b, x, y));
   }
 
   /** Is a switched-on rainbow bridge under this point? */
@@ -505,6 +546,7 @@ export class EntityWorld {
     }
     for (const s of this.stars) s.taken = this.committedStars.has(s.cfg.id);
     for (const c of this.crystals) c.cooldown = 0;
+    for (const l of this.leaves) l.t = null;
     this.prism = this.committedPrism;
     for (const b of this.bridges) b.glow = b.cfg.color === this.prism ? 1 : 0;
     for (const b of this.bumpers) b.hitT = 1;
@@ -563,6 +605,13 @@ const tilesAlong = (level: LevelData, e: Cfg<'collapse'>): Map<number, number> =
       }
   }
   return new Map([...best].map(([k, [, d]]) => [k, d + ((k * 7919) % 10) * 0.08]));
+};
+
+/** Within the footprint of a beat tile, open or not. */
+export const onBeat = (b: { cfg: { width: number }; pts: Vec2[] }, x: number, y: number): boolean => {
+  const r2 = (b.cfg.width / 2) ** 2;
+  for (let i = 1; i < b.pts.length; i++) if (pointSegDistSq({ x, y }, b.pts[i - 1]!, b.pts[i]!) <= r2) return true;
+  return false;
 };
 
 const near = (a: Vec2, b: Vec2, r: number): boolean => {

@@ -114,6 +114,7 @@ class Frame {
         return { ...e, from: P(e.from), to: P(e.to) };
       case 'wind':
         return { ...e, from: P(e.from), to: P(e.to), push: this.V(e.push.x, e.push.y) };
+      case 'beat':
       case 'collapse':
         return { ...e, path: e.path.map(P) };
       case 'avalanche':

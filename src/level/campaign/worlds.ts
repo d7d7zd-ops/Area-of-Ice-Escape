@@ -114,19 +114,19 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
     meta: { id: 3, name: 'Spirit Glade', tagline: 'Rafts, wisps and topsy-turvy ice', intro: 'The Spirit Glade. Ride the floating rafts — and beware purple ice: it flips your steering!', theme: 'fairy', accent: '#7CF2C9' },
     entries: [
       hand(9),
-      gen('Lily Pads', 0.45, 'stairs', ['raft', 'ring', 'gaps']),
+      hand(world3Hand.lilyPads()),
       hand(world3Hand.fireflyFerry()),
       hand(10),
       gen('Wisp Mirror', 0.45, 'tower', ['curse', 'fork', 'nitro']),
-      gen('Topsy Grove', 0.5, 'switchback', ['apex', 'cracked', 'fork', 'curse'], { dark: true }),
+      hand(world3Hand.topsyGrove()),
       hand(world3Hand.moonlitFerry()),
       gen('Spirit Beams', 0.6, 'spiral', ['ring', 'laser', 'curse', 'gaps'], { dark: true }),
-      gen('Hollow Roots', 0.6, 'tower', ['vault', 'cracked', 'raft', 'air'], { dark: true }),
+      hand(world3Hand.hollowRoots()),
       gen('Mushroom Ring', 0.65, 'spiral', ['ring', 'curse', 'pinball', 'sweepers']),
       hand(world3Hand.glowcapGauntlet()),
       gen('Spirit Stampede', 0.6, 'switchback', ['curse', 'nitro', 'gaps'], { avalanche: true }),
-      gen('Elder Tree', 0.7, 'stairs', ['raft', 'vault', 'curse', 'laser', 'air'], { dark: true }),
-      gen('Starlit Crossing', 0.72, 'snake', ['fork', 'raft', 'ring', 'curse', 'pinball', 'nitro', 'vault'], { dark: true }),
+      hand(world3Hand.elderTree()),
+      hand(world3Hand.starlitCrossing()),
       hand(world3Hand.queenOfWisps()),
     ],
   },
@@ -137,15 +137,15 @@ const RAW: { meta: Omit<WorldDef, 'levels'>; entries: Entry[] }[] = [
       gen('Sugar Rush', 0.6, 'switchback', ['pinball', 'bridge', 'saws', 'air', 'nitro']),
       hand(world4Hand.prismPath()),
       gen('Bubble Ferry', 0.64, 'snake', ['raft', 'bridge', 'curse']),
-      gen('Lollipop Lane', 0.66, 'tower', ['fork', 'spikes', 'bridge', 'sweepers', 'gaps']),
+      hand(world4Hand.lollipopLane()),
       gen('Cotton Avalanche', 0.65, 'spiral', ['nitro', 'pinball', 'cracked', 'air'], { avalanche: true }),
       hand(world4Hand.mirrorMaze()),
-      gen('Gumdrop Drops', 0.72, 'stairs', ['air', 'bridge', 'gaps', 'cracked', 'spikes']),
+      hand(world4Hand.gumdropDrops()),
       gen('Stardust Ferry', 0.75, 'tower', ['raft', 'vault', 'laser', 'air']),
-      gen('Dream Pulse', 0.78, 'switchback', ['bridge', 'spikes', 'apex', 'curse']),
+      hand(world4Hand.dreamPulse()),
       hand(world4Hand.sherbetSlide()),
-      gen('Kaleidoscope', 0.82, 'spiral', ['bridge', 'wind', 'tide', 'ring', 'pinball', 'fork']),
-      gen('Lullaby Loop', 0.86, 'spiral', ['ring', 'bridge', 'raft', 'curse', 'laser']),
+      hand(world4Hand.kaleidoscope()),
+      hand(world4Hand.lullabyLoop()),
       hand(15, "Rainbow's Edge"),
       hand(world4Hand.homeSweetHome()),
     ],
@@ -166,8 +166,11 @@ export const WORLDS: WorldDef[] = RAW.map(({ meta, entries }) => ({
 /** Levels whose layout comes from the generator. */
 export const GENERATED_IDS: readonly number[] = [...ENTRY].filter(([, v]) => v.e.kind === 'gen').map(([id]) => id);
 
+/** Levels of worlds 3 and 4 rebuilt by hand in the third campaign pass. */
+export const NEW_IDS: readonly number[] = [302, 306, 309, 313, 314, 405, 408, 410, 412, 413];
+
 /** Levels rebuilt or moved in the second campaign pass: older times and ghosts fit no more. */
-export const REBUILT_IDS: readonly number[] = [101, 103, 104, 105, 106, 107, 108, 114, 214];
+export const REBUILT_IDS: readonly number[] = [101, 103, 104, 105, 106, 107, 108, 114, 214, ...NEW_IDS];
 
 /** Storage key of a level's ghost. Rebuilt levels get a new one. */
 export const ghostKeyOf = (id: number, hard: boolean): string =>

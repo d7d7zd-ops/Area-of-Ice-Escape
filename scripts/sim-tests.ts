@@ -401,7 +401,7 @@ const sim = (level: LevelData): Sim => {
     for (const m of [...ms.lessons, ...ms.tips]) if (!first.has(m)) first.set(m, l.id);
   }
   const off = [...first].filter(([m, id]) => (LESSONS[m as Lesson] ?? TIPS[m as Tip]).intro !== id);
-  check('practice: lessons come with the level that introduces the mechanic', first.size === 18 && !off.length, off.join(' '));
+  check('practice: lessons come with the level that introduces the mechanic', first.size === 20 && !off.length, off.join(' '));
 }
 
 // ---- Camera: road visible ahead, in seconds, once settled ----
@@ -523,7 +523,7 @@ const sim = (level: LevelData): Sim => {
   const gens = GENERATED_IDS.map((id) => getLevel(id).data);
   const all = WORLDS.flatMap((w) => w.levels.map((l) => getLevel(l.id).data));
   const uses = (t: EntityConfig['type'], w: number): number => all.filter((l) => Math.floor(l.id / 100) === w && l.entities.some((e) => e.type === t)).length;
-  check('worlds: each has its own mechanic', uses('wind', 1) >= 2 && uses('tide', 2) >= 3 && uses('lantern', 3) >= 3 && uses('bridge', 4) >= 5, [uses('wind', 1), uses('tide', 2), uses('lantern', 3), uses('bridge', 4)].join('/'));
+  check('worlds: each has its own mechanic', uses('wind', 1) >= 2 && uses('tide', 2) >= 3 && uses('lantern', 3) >= 3 && uses('bridge', 4) >= 4 && uses('beat', 4) >= 3, [uses('wind', 1), uses('tide', 2), uses('lantern', 3), uses('bridge', 4), uses('beat', 4)].join('/'));
   const vertical = gens.filter((l) => l.height > l.width).length;
   check('worlds: layouts vary', vertical >= 8 && vertical <= 24, `${vertical}/${gens.length} taller than wide`);
 }
@@ -550,6 +550,40 @@ const sim = (level: LevelData): Sim => {
   });
   check('shortcuts: every one works and saves time', !slowCuts.length, slowCuts.join(' '));
   check('hop: unlocked from 1-4 on', WORLDS[0]!.levels.every((l) => l.hop === l.id >= 104));
+}
+
+// ---- Lily pads ----
+{
+  const lv = lane(TileType.Ice, [{ type: 'leaf', pos: { x: 15, y: 10 }, radius: 2 }]);
+  for (const row of lv.grid) for (let x = 13; x < 78; x++) row[x] = TileType.Void;
+  const s = sim(lv);
+  s.run(2.1); // on the pad
+  const held = s.deaths.length === 0 && s.lv.surfaceAt(15, 10) === TileType.Ice && s.lv.world.leaves[0]!.t !== null;
+  s.lv.world.update(1.2, false);
+  const sunk = s.lv.surfaceAt(15, 10) === TileType.Void;
+  s.lv.respawnReset();
+  check('leaf: carries, sinks once used, back after a respawn', held && sunk && s.lv.surfaceAt(15, 10) === TileType.Ice, `${held} ${sunk} x ${s.p.pos.x.toFixed(1)}`);
+}
+
+// ---- Beat ice ----
+{
+  const T = 3;
+  const lv = lane(TileType.Ice, [
+    { type: 'beat', group: 0, path: [{ x: 14, y: 10 }, { x: 20, y: 10 }], width: 6, cycleTime: T },
+    { type: 'beat', group: 1, path: [{ x: 21, y: 10 }, { x: 27, y: 10 }], width: 6, cycleTime: T },
+  ]);
+  for (const row of lv.grid) for (let x = 13; x < 28; x++) row[x] = TileType.Void;
+  const s = sim(lv);
+  const at = (t: number, x: number): TileType => { s.lv.world.clock = t; s.lv.world.update(0, false); return s.lv.surfaceAt(x, 10); };
+  check('beat: groups take turns and overlap', at(0.5, 17) === TileType.Ice && at(2.5, 17) === TileType.Void && at(T - 0.1, 24) === TileType.Ice && at(1.7, 17) === TileType.Ice && at(1.7, 24) === TileType.Ice && at(1.0, 24) === TileType.Void);
+  const good = sim(lv);
+  good.lv.world.clock = T - 1.7; // reaches the first tile as it opens
+  good.run(5);
+  check('beat: ride the rhythm across', good.deaths.length === 0 && good.p.pos.x > 28, `${good.deaths.join()} x ${good.p.pos.x.toFixed(1)}`);
+  const bad = sim(lv);
+  bad.lv.world.clock = T * 0.65 - 1.9; // reaches it as it closes
+  bad.run(5);
+  check('beat: a closed tile drops you', bad.deaths[0] === 'fall', bad.deaths.join());
 }
 
 // ---- Old saves after the reorder ----

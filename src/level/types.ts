@@ -96,6 +96,18 @@ export type EntityConfig =
       triggerCheckpointId: number;
     }
   | {
+      type: 'leaf'; // lily pad: carries you for a moment, then sinks and comes back later
+      pos: Vec2;
+      radius: number;
+    }
+  | {
+      type: 'beat'; // Rainbow Dream: ice that opens and closes in turns, like a round of music
+      group: 0 | 1; // the two groups take turns
+      path: Vec2[]; // centre line, round ends
+      width: number;
+      cycleTime: number; // both turns together
+    }
+  | {
       type: 'flag'; // trail marker: the only thing that shows through a whiteout
       pos: Vec2;
     }
@@ -158,7 +170,18 @@ export interface LevelData {
   dark?: boolean;
   /** Blizzard level: whiteouts come and go. Only flags, the kitten and danger show through. */
   storm?: Storm;
+  /** A giant tree crown under the track. */
+  tree?: { pos: Vec2; radius: number };
 }
+
+/** Share of the cycle a beat tile is solid: over half, so the turns overlap and you can step across. */
+const BEAT_ON = 0.65;
+/** Seconds until a beat tile switches, and whether it is solid now. */
+export const beatState = (b: { group: 0 | 1; cycleTime: number }, clock: number): { on: boolean; left: number } => {
+  const u = ((clock / b.cycleTime + b.group * 0.5) % 1) * b.cycleTime;
+  const on = u < BEAT_ON * b.cycleTime;
+  return { on, left: (on ? BEAT_ON * b.cycleTime : b.cycleTime) - u };
+};
 
 export interface Storm {
   cycleTime: number;

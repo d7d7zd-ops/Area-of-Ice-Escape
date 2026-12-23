@@ -24,6 +24,39 @@ export interface FxItem {
   text: string;
 }
 
+/** Crown of the Elder Tree from above: boughs, then clumps of leaves that sway a little. */
+const drawTree = (ctx: CanvasRenderingContext2D, tree: { pos: Vec2; radius: number }, time: number): void => {
+  const { x, y } = tree.pos;
+  const R = tree.radius;
+  ctx.lineCap = 'round';
+  for (const [col, k] of [['#24170F', 1], ['#5A3A22', 0.62]] as const) {
+    ctx.strokeStyle = col;
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + 0.2;
+      const bend = i % 2 ? 0.35 : -0.35;
+      for (const [r0, r1, lw] of [[0, 0.55, 2.4], [0.5, 0.95, 1.2]] as const) {
+        ctx.lineWidth = lw * k;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a + bend * r0) * R * r0, y + Math.sin(a + bend * r0) * R * r0);
+        ctx.quadraticCurveTo(x + Math.cos(a) * R * (r0 + r1) * 0.5, y + Math.sin(a) * R * (r0 + r1) * 0.5, x + Math.cos(a + bend * r1) * R * r1, y + Math.sin(a + bend * r1) * R * r1);
+        ctx.stroke();
+      }
+    }
+  }
+  for (const [col, off, size] of [['#0D3B2C', 0.22, 1], ['#14583D', 0, 0.86], ['#1F7A50', -0.25, 0.5]] as const) {
+    ctx.fillStyle = col;
+    for (let i = 0; i < 46; i++) {
+      const a = i * 2.39996;
+      const r = R * (0.3 + 0.72 * Math.sqrt((i + 1) / 46));
+      const q = (1.5 + ((i * 7) % 5) * 0.28) * size;
+      const sway = Math.sin(time * 0.8 + i) * 0.08;
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(a) * r + sway, y + Math.sin(a) * r + off, q, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+};
+
 /** A crumbling track glows and cracks this far ahead of the break, and falls over this many tiles behind it. */
 const WARN_TILES = 3.5;
 const FALL_TILES = 2.6;
@@ -139,6 +172,7 @@ export class Renderer {
     const s = cam.scale;
     ctx.setTransform(this.dpr * s, 0, 0, this.dpr * s, -cam.left * s * this.dpr, -cam.top * s * this.dpr);
     this.baker.prepare(view.level, pal, s * this.dpr);
+    if (view.level.tree) drawTree(ctx, view.level.tree, view.time);
     const broken = this.brokenTiles(cam, view);
     if (broken.length) {
       // Cut the fallen tiles out of the baked track.
@@ -358,6 +392,7 @@ export class Renderer {
       if (tt === TileType.CrackedIce) return cracks.get(y * W + x)?.phase !== 'collapsed';
       return true;
     };
+    const thin: [number, number][] = [];
     for (let y = y0; y <= y1; y++) {
       const row = g[y]!;
       for (let x = x0; x <= x1; x++) {
@@ -389,43 +424,45 @@ export class Renderer {
           ctx.beginPath();
           ctx.arc(x + 0.5, y + 0.5, 0.14, a + Math.PI, a + Math.PI * 2);
           ctx.stroke();
-        } else if (tt === TileType.CrackedIce) {
-          ctx.save();
-          ctx.clip(this.baker.coastWithWalls);
-          const c = cracks.get(y * W + x);
-          if (c?.phase === 'collapsed') {
-            const k = c.t / CRACK_RESTORE;
-            if (k > 0.7) {
-              ctx.fillStyle = `rgba(184,216,232,${(k - 0.7) * 1.4})`;
-              ctx.fillRect(x + 0.08, y + 0.08, 0.84, 0.84);
-            }
-            ctx.restore();
-            continue;
-          }
-          const sev = c ? c.t / CRACK_DELAY : 0;
-          const jx = c ? (Math.random() - 0.5) * 0.14 * sev : 0;
-          const jy = c ? (Math.random() - 0.5) * 0.14 * sev : 0;
-          if (!solidAt(x, y + 1)) {
-            const wg = ctx.createLinearGradient(0, y + 1, 0, y + 1 + SLAB_DEPTH);
-            wg.addColorStop(0, shade(pal.iceSide, 0.2));
-            wg.addColorStop(1, shade(pal.iceSide, -0.4));
-            ctx.fillStyle = wg;
-            ctx.fillRect(x + jx + 0.035, y + 0.8 + jy, 0.93, SLAB_DEPTH + 0.17);
-          }
-          // Each thin-ice tile is its own little plate: inset, rounded, cracked.
-          const px0 = x + jx + 0.035;
-          const py0 = y + jy + 0.035;
-          ctx.fillStyle = 'rgba(255,255,255,0.75)';
-          roundRect(ctx, px0, py0, 0.93, 0.93, 0.14);
-          ctx.fill();
-          ctx.fillStyle = c ? shade(TILE_COLORS.cracked, -0.28 * sev) : TILE_COLORS.cracked;
-          roundRect(ctx, px0 + 0.03, py0 + 0.05, 0.9, 0.88, 0.12);
-          ctx.fill();
-          drawCrackPattern(ctx, x + jx, y + jy, sev);
-          ctx.restore();
-        }
+        } else if (tt === TileType.CrackedIce) thin.push([x, y]);
       }
     }
+    if (!thin.length) return;
+    // One clip for all thin ice: the coastline is a long path.
+    ctx.save();
+    ctx.clip(this.baker.coastWithWalls);
+    for (const [x, y] of thin) {
+      const c = cracks.get(y * W + x);
+      if (c?.phase === 'collapsed') {
+        const k = c.t / CRACK_RESTORE;
+        if (k > 0.7) {
+          ctx.fillStyle = `rgba(184,216,232,${(k - 0.7) * 1.4})`;
+          ctx.fillRect(x + 0.08, y + 0.08, 0.84, 0.84);
+        }
+        continue;
+      }
+      const sev = c ? c.t / CRACK_DELAY : 0;
+      const jx = c ? (Math.random() - 0.5) * 0.14 * sev : 0;
+      const jy = c ? (Math.random() - 0.5) * 0.14 * sev : 0;
+      if (!solidAt(x, y + 1)) {
+        const wg = ctx.createLinearGradient(0, y + 1, 0, y + 1 + SLAB_DEPTH);
+        wg.addColorStop(0, shade(pal.iceSide, 0.2));
+        wg.addColorStop(1, shade(pal.iceSide, -0.4));
+        ctx.fillStyle = wg;
+        ctx.fillRect(x + jx + 0.035, y + 0.8 + jy, 0.93, SLAB_DEPTH + 0.17);
+      }
+      // Each thin-ice tile is its own little plate: inset, rounded, cracked.
+      const px0 = x + jx + 0.035;
+      const py0 = y + jy + 0.035;
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      roundRect(ctx, px0, py0, 0.93, 0.93, 0.14);
+      ctx.fill();
+      ctx.fillStyle = c ? shade(TILE_COLORS.cracked, -0.28 * sev) : TILE_COLORS.cracked;
+      roundRect(ctx, px0 + 0.03, py0 + 0.05, 0.9, 0.88, 0.12);
+      ctx.fill();
+      drawCrackPattern(ctx, x + jx, y + jy, sev);
+    }
+    ctx.restore();
   }
 
   private drawCoins(view: FrameView): void {

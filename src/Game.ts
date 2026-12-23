@@ -425,6 +425,7 @@ export class Game {
   }
 
   private gusting = false;
+  private beatTurn = -1;
   private flooding = false;
   /** Announce gusts and tides close to the player. */
   private zoneSounds(): void {
@@ -435,6 +436,10 @@ export class Game {
     const flood = w.tides.some((t) => t.phase === 'active' && t.progress < 0.3 && close(t.cfg));
     if (gust && !this.gusting) sound.gust();
     if (flood && !this.flooding) sound.lava();
+    const open = w.beats.filter((b) => b.on && b.pts.some((q) => Math.hypot(q.x - x, q.y - y) < 7)).sort((a, b) => b.left - a.left)[0]; // the latest to open
+    const turn = open ? open.cfg.group : -1;
+    if (turn >= 0 && turn !== this.beatTurn) sound.beat(turn);
+    this.beatTurn = turn;
     this.gusting = gust;
     this.flooding = flood;
   }

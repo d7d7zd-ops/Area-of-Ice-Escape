@@ -1,7 +1,7 @@
 import type { BotRoute, BotStep } from '../Bot';
 import { along } from '../Bot';
 import { TileType, type CheckpointDef, type EntityConfig, type LevelData, type Storm, type Vec2 } from '../types';
-import { GridBuilder, smoothPath } from './builder';
+import { GridBuilder, pointsAlong, smoothPath } from './builder';
 
 export interface LevelDef {
   data: LevelData;
@@ -16,6 +16,8 @@ type Meta = Pick<LevelData, 'id' | 'chapter' | 'name' | 'theme' | 'unlockHop' | 
   height: number;
   silverMaxDeaths?: number;
   storm?: Storm;
+  tree?: LevelData['tree'];
+  dark?: boolean;
 };
 
 /**
@@ -148,6 +150,19 @@ export class Course {
     return this;
   }
 
+  /** Ice that takes turns with the other group; the route follows it unless told otherwise. */
+  beat(group: 0 | 1, path: Vec2[], cycleTime: number, width = 3.2, route = true): this {
+    this.ents.push({ type: 'beat', group, path, width, cycleTime });
+    if (route) this.rec(...along(path, 1.2));
+    return this;
+  }
+
+  /** Wisps along a path, to find the way in the dark. */
+  wisps(pts: Vec2[], every = 7, off = 0): this {
+    for (const pos of pointsAlong(pts, every, every / 2)) this.ents.push({ type: 'lantern', pos: { x: pos.x, y: +(pos.y + off).toFixed(2) } });
+    return this;
+  }
+
   star(x: number, y: number): this {
     this.ents.push({ type: 'star', id: this.starId++, pos: { x, y } });
     return this;
@@ -178,6 +193,8 @@ export class Course {
         checkpoints: this.cps,
         entities: this.ents,
         ...(m.storm ? { storm: m.storm } : {}),
+        ...(m.tree ? { tree: m.tree } : {}),
+        ...(m.dark ? { dark: true } : {}),
         ...(this.coins.length ? { guideCoins: this.coins } : {}),
         ...(this.nitroPaths.length ? { nitroPaths: this.nitroPaths } : {}),
       },

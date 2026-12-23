@@ -1,10 +1,12 @@
 import { HAZARD_EDGE, type ThemePalette } from '../config/constants';
-import { AVALANCHE_GRACE, type EntityWorld, type TideRT, type WindRT } from '../level/EntityWorld';
+import { AVALANCHE_GRACE, LEAF_BACK, LEAF_HOLD, type EntityWorld, type BeatRT, type LeafRT, type TideRT, type WindRT } from '../level/EntityWorld';
 import type { PrismColor } from '../level/types';
 import { shade } from './color';
 
 /** Bridge colours: pink diamond and gold ring, so they differ in shape too. */
 export const PRISM: Record<PrismColor, string> = { 0: '#F0479A', 1: '#E8A200' };
+/** Colours of the two groups of beat tiles. */
+export const BEAT = ['#12BE94', '#A9D62B'] as const;
 
 const prismSymbol = (ctx: CanvasRenderingContext2D, color: PrismColor, x: number, y: number, r: number, col: string): void => {
   ctx.beginPath();
@@ -127,6 +129,9 @@ export class EntityRenderer {
       for (const g of w.winds) this.drawWind(g, time);
       ctx.restore();
     }
+    for (const l of w.leaves) this.drawLeaf(l, time);
+    for (const b of w.beats) this.drawBeat(b, false);
+    for (const b of w.beats) this.drawBeat(b, true);
     for (const b of w.bridges) {
       const { from, to, color } = b.cfg;
       const x0 = Math.min(from.x, to.x);
@@ -162,6 +167,93 @@ export class EntityRenderer {
         prismSymbol(ctx, color, bw > bh ? x0 + bw * u : x0 + bw / 2, bw > bh ? y0 + bh / 2 : y0 + bh * u, 0.26, b.glow > 0.5 ? '#FFFFFF' : col);
       }
       ctx.globalAlpha = 1;
+    }
+  }
+
+  /** A lily pad with its notch and veins; it dips and fades as it sinks, and floats back up. */
+  private drawLeaf(l: LeafRT, time: number): void {
+    const ctx = this.ctx;
+    const { pos, radius } = l.cfg;
+    const t = l.t ?? 0;
+    const sunk = t < LEAF_HOLD ? 0 : Math.min(1, (t - LEAF_HOLD) / 0.35, (LEAF_BACK - t) / 0.7);
+    const heavy = l.t !== null && t < LEAF_HOLD ? t / LEAF_HOLD : 0;
+    const turn = pos.x * 1.7 + pos.y * 0.9;
+    const shake = heavy > 0.45 ? Math.sin(time * 45) * 0.05 * heavy : 0;
+    // Ripple on the water.
+    ctx.strokeStyle = `rgba(190,255,235,${0.25 + 0.3 * heavy})`;
+    ctx.lineWidth = 0.06;
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y + 0.1, radius + 0.2 + 0.12 * Math.sin(time * 2 + pos.x), 0, Math.PI * 2);
+    ctx.stroke();
+    if (sunk >= 1) return;
+    const r = radius * (1 - 0.25 * sunk);
+    ctx.save();
+    ctx.globalAlpha = 1 - sunk;
+    ctx.translate(pos.x + shake, pos.y + 0.12 * heavy + 0.3 * sunk);
+    const pad = (q: number, dy: number, col: string): void => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(turn) * q * 0.35, dy + Math.sin(turn) * q * 0.35);
+      ctx.arc(0, dy, q, turn + 0.13, turn - 0.13 + Math.PI * 2);
+      ctx.closePath();
+      ctx.fill();
+    };
+    pad(r, 0.26, '#0F5A3C');
+    pad(r, 0, '#D8FFC9');
+    pad(r - 0.1, 0, shade('#4FCB6B', -0.35 * heavy));
+    pad(r * 0.72, 0, `rgba(170,245,150,${0.45 - 0.3 * heavy})`);
+    ctx.strokeStyle = 'rgba(20,110,60,0.55)';
+    ctx.lineWidth = 0.07;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 1; i < 9; i++) {
+      const a = turn + (i / 9) * Math.PI * 2;
+      ctx.moveTo(Math.cos(a) * r * 0.2, Math.sin(a) * r * 0.2);
+      ctx.lineTo(Math.cos(a) * r * 0.84, Math.sin(a) * r * 0.84);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Ice that opens like a petal on its turn, flashes before it closes, and leaves a dotted outline. */
+  private drawBeat(b: BeatRT, top: boolean): void {
+    const ctx = this.ctx;
+    const { width, group } = b.cfg;
+    const col = BEAT[group];
+    const trace = (lw: number, style: string, dy = 0): void => {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      b.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y + dy) : ctx.moveTo(p.x, p.y + dy)));
+      ctx.stroke();
+    };
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (!top) {
+      // Where it will be: a faint bed that brightens just before its turn.
+      const soon = b.on ? 0 : Math.max(0, 1 - b.left / 0.5);
+      trace(width, rgbaOf(col, 0.16 + 0.3 * soon));
+      trace(width * 0.86, `rgba(40,28,92,${0.35 - 0.15 * soon})`);
+    } else if (b.glow > 0) {
+      const w = width * (0.35 + 0.65 * b.glow);
+      const ending = b.on && b.left < 0.5 && Math.sin(b.left * 40) > 0;
+      ctx.globalAlpha = b.glow;
+      trace(w, shade(col, -0.45), 0.24);
+      trace(w, '#FFFFFF');
+      trace(w - 0.22, ending ? shade(col, 0.75) : col);
+      trace(w * 0.5, 'rgba(255,255,255,0.28)');
+      ctx.globalAlpha = 1;
+    }
+    if (top !== b.glow > 0) return;
+    // Notes: round ones for one group, diamonds for the other.
+    ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.55 * b.glow})`;
+    const step = Math.max(1, Math.round(b.pts.length / 3));
+    const marks = b.pts.length === 2 ? [0.2, 0.5, 0.8].map((u) => ({ x: b.pts[0]!.x + (b.pts[1]!.x - b.pts[0]!.x) * u, y: b.pts[0]!.y + (b.pts[1]!.y - b.pts[0]!.y) * u })) : b.pts.filter((_, i) => i % step === step >> 1);
+    for (const p of marks) {
+      ctx.beginPath();
+      if (group) for (const [dx, dy] of [[0, -0.28], [0.28, 0], [0, 0.28], [-0.28, 0]] as const) ctx.lineTo(p.x + dx, p.y + dy);
+      else ctx.arc(p.x, p.y, 0.22, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 

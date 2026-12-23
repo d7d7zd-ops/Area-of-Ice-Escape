@@ -68,6 +68,8 @@ export class LevelManager implements Terrain {
     if (this.world.rafts.length && this.world.raftAt(x, y)) return TileType.Ice;
     if (this.world.bridges.length && this.world.bridgeAt(x, y)) return TileType.Ice;
     const t = gridTileAt(this.level.grid, x, y);
+    if (t === TileType.Void && this.world.beats.length && this.world.beatAt(x, y)) return TileType.Ice;
+    if (t === TileType.Void && this.world.leaves.length && this.world.leafAt(x, y)) return TileType.Ice;
     if (t === TileType.Void) return this.shoreAt(x, y);
     return this.collapsed(Math.floor(x), Math.floor(y)) ? TileType.Void : t;
   }
@@ -108,7 +110,14 @@ export class LevelManager implements Terrain {
   /** Player is standing on (x,y): start the collapse timer if it is intact cracked ice. */
   touch(x: number, y: number): boolean {
     if (this.world.raftAt(x, y)) return false;
-    if (gridTileAt(this.level.grid, x, y) !== TileType.CrackedIce) return false;
+    const ground = gridTileAt(this.level.grid, x, y);
+    if (ground === TileType.Void && this.world.leaves.length) {
+      const leaf = this.world.leafAt(x, y);
+      if (!leaf || leaf.t !== null) return false;
+      leaf.t = 0;
+      return true;
+    }
+    if (ground !== TileType.CrackedIce) return false;
     const k = Math.floor(y) * this.level.width + Math.floor(x);
     if (this.cracks.has(k)) return false;
     this.cracks.set(k, { phase: 'cracking', t: 0 });

@@ -1,6 +1,6 @@
 import { HALOS, SKINS, TRAILS, type HaloId, type RunMode, type SkinId, type TrailId, type UnlockRule } from '../config/cosmetics';
 import { Storage } from '../engine/Storage';
-import { GENERATED_IDS, REBUILT_IDS } from './campaign/worlds';
+import { GENERATED_IDS, NEW_IDS, REBUILT_IDS } from './campaign/worlds';
 import type { LevelData } from './types';
 
 export type Medal = 'bronze' | 'silver' | 'gold' | 'platinum';
@@ -176,7 +176,7 @@ export class Progress {
     if (!this.d.hints.includes('levels-3')) {
       const from: Record<number, number> = { 104: 108, 106: 104, 108: 106 };
       const old = { ...this.d.levels };
-      for (const id of REBUILT_IDS) {
+      for (const id of REBUILT_IDS.filter((x) => !NEW_IDS.includes(x))) {
         for (const suffix of ['', 'h']) {
           const r = old[`${from[id] ?? id}${suffix}`];
           if (r) this.d.levels[`${id}${suffix}`] = { ...r, bestTime: null, bestDeaths: null, ...(r.style ? { style: 0 } : {}) };
@@ -185,6 +185,18 @@ export class Progress {
         }
       }
       this.d.hints.push('levels-3');
+      this.save();
+    }
+    // Worlds 3 and 4: ten levels rebuilt in place.
+    if (!this.d.hints.includes('levels-4')) {
+      for (const id of NEW_IDS) {
+        for (const suffix of ['', 'h']) {
+          const r = this.d.levels[`${id}${suffix}`];
+          if (r) this.d.levels[`${id}${suffix}`] = { ...r, bestTime: null, bestDeaths: null };
+          for (const v of ['', '.2']) Storage.remove(`ghost.L${id}${suffix}${v}`);
+        }
+      }
+      this.d.hints.push('levels-4');
       this.save();
     }
   }

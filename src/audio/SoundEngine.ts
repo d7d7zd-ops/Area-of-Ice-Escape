@@ -299,6 +299,11 @@ export class SoundEngine {
     this.tone(f * 1.5, 0.3, { type: 'triangle', gain: 0.14, delay: 0.08 });
   }
 
+  /** Beat tiles change turns: a soft pair of notes that tells which group is open. */
+  beat(group: number): void {
+    this.tone(group ? 587.33 : 440, 0.12, { type: 'sine', gain: 0.1 });
+  }
+
   /** A gust starts. */
   gust(): void {
     this.noiseBurst(1.1, { type: 'bandpass', freq: 380, to: 900, q: 0.7, gain: 0.16 });

@@ -3,9 +3,9 @@ import { TileType, type LevelData } from '../types';
 import { Course, type LevelDef, bumper, crystalAt, laser, raft } from './course';
 
 /** Mechanics that get a practice room before the first level using them. */
-export type Lesson = 'nitro' | 'hop' | 'crystal' | 'cracked' | 'avalanche' | 'laser' | 'bumper' | 'raft' | 'curse' | 'wind' | 'tide' | 'bridge';
+export type Lesson = 'nitro' | 'hop' | 'crystal' | 'cracked' | 'avalanche' | 'laser' | 'bumper' | 'raft' | 'curse' | 'wind' | 'tide' | 'bridge' | 'beat';
 /** Mechanics simple enough for a one-line tip. */
-export type Tip = 'saw' | 'key' | 'spike' | 'lantern' | 'storm' | 'collapse';
+export type Tip = 'saw' | 'key' | 'spike' | 'lantern' | 'storm' | 'collapse' | 'leaf';
 
 export interface LessonDef {
   title: string;
@@ -157,6 +157,17 @@ export const LESSONS: Record<Lesson, LessonDef> = {
       home(c);
     },
   },
+  beat: {
+    title: 'Beat ice', intro: 408, late: true,
+    text: 'The two colours <b>take turns</b>. Wait on the snow, go when the first one <b>opens</b>, and keep the rhythm!',
+    build(c) {
+      lane(c);
+      c.rect(11, 6, 13, 10, TileType.Snow).go({ to: { x: 12.5, y: Y }, stop: true });
+      c.rect(14, 4, 29, 12, TileType.Void);
+      c.beat(0, [{ x: 15, y: Y }, { x: 21, y: Y }], 3, 4).beat(1, [{ x: 22, y: Y }, { x: 29, y: Y }], 3, 4);
+      home(c);
+    },
+  },
 };
 
 export const TIPS: Record<Tip, { text: string; intro: number; late?: boolean }> = {
@@ -165,6 +176,7 @@ export const TIPS: Record<Tip, { text: string; intro: number; late?: boolean }> 
   spike: { text: '<b>Spikes</b> pop up when their ring fills. Cross right after they drop', intro: 105 },
   lantern: { text: 'It\'s dark! Pass the <b>wisps</b> to light the way: they stay lit, even after a fall', intro: 306, late: true },
   storm: { text: 'Blizzard! When everything turns white, steer between the <b>orange flags</b>', intro: 114, late: true },
+  leaf: { text: '<b>Lily pads</b> sink soon after you land. Grab the crystal and hop on', intro: 302, late: true },
   collapse: { text: 'The track <b>crumbles behind you</b>. Go, and don\'t look back!', intro: 214, late: true },
 };
 
@@ -175,6 +187,7 @@ export const mechanicsIn = (lv: LevelData): { lessons: Lesson[]; tips: Tip[] } =
   const has = new Set<string>(lv.entities.map((e) => e.type));
   if (lv.unlockHop) has.add('hop');
   if (lv.storm) has.add('storm');
+  if (!lv.dark) has.delete('lantern'); // just pretty by day
   for (const row of lv.grid) {
     for (const t of row) {
       if (t === TileType.NitroIce) has.add('nitro');
