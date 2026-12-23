@@ -113,9 +113,9 @@ export class TileBaker {
 
   private bake(cx: number, cy: number): HTMLCanvasElement | null {
     const lv = this.level!;
-    // Empty chunk (no static tile in it or in the row above that could cast a wall)?
+    // Empty chunk? Neighbouring rows count too: walls hang down and the smoothed coast bulges up.
     let any = false;
-    for (let y = cy * CHUNK - 1; y < cy * CHUNK + CHUNK && !any; y++)
+    for (let y = cy * CHUNK - 1; y <= cy * CHUNK + CHUNK && !any; y++)
       for (let x = cx * CHUNK - 1; x <= cx * CHUNK + CHUNK && !any; x++) {
         const t = lv.grid[y]?.[x];
         any = t !== undefined && t !== TileType.Void && !isDynamicTile(t);
@@ -181,7 +181,7 @@ export class TileBaker {
       [TileType.Snow, TILE_COLORS.snowSide],
       [TileType.NitroIce, '#0E4C99'],
       [TileType.CurseIce, '#5B2391'],
-      [TileType.Finish, '#7A1430'],
+      [TileType.Finish, '#141F3B'],
     ] as const) {
       const path = material(mat, 0.34);
       for (let k = layers; k >= 1; k--) {
@@ -265,22 +265,27 @@ export class TileBaker {
     ctx.stroke(slab);
     ctx.restore();
 
-    // Rainbow Dream: pastel prismatic bands across the ice (world-anchored, seamless).
+    // Rainbow Dream: a prismatic rim along the coast; the ice itself stays plain so hazards read.
     if (lv.theme === 'rainbow') {
+      const cols = ['255,110,180', '255,205,80', '95,235,160', '120,160,255'];
+      const P = 8.8; // world-anchored period along x + y, so chunks join
+      const d0 = Math.floor((bx0 + by0) / P) * P;
+      const n = Math.ceil((bx1 + by1 - d0) / P);
+      const band = (alpha: number): CanvasGradient => {
+        const g = ctx.createLinearGradient(d0 / 2, d0 / 2, (d0 + n * P) / 2, (d0 + n * P) / 2);
+        for (let i = 0; i <= n * 4; i++) g.addColorStop(i / (n * 4), `rgba(${cols[i % 4]},${alpha})`);
+        return g;
+      };
       ctx.save();
       ctx.clip(slab);
-      const cols = ['rgba(255,120,185,0.3)', 'rgba(255,220,110,0.3)', 'rgba(120,255,175,0.26)', 'rgba(140,175,255,0.3)'];
-      ctx.lineWidth = 1.1;
-      for (let d = Math.floor((bx0 + by0) / 4.4) * 4.4 - 4.4; d < bx1 + by1; d += 4.4) {
-        cols.forEach((c, i) => {
-          ctx.strokeStyle = c;
-          ctx.beginPath();
-          const o = d + i * 1.1;
-          ctx.moveTo(o - by0, by0);
-          ctx.lineTo(o - by1, by1);
-          ctx.stroke();
-        });
-      }
+      ctx.fillStyle = band(0.1);
+      ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+      ctx.strokeStyle = band(0.6);
+      ctx.lineWidth = 0.75;
+      ctx.stroke(slab);
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 0.18;
+      ctx.stroke(slab);
       ctx.restore();
     }
 
@@ -350,7 +355,7 @@ export class TileBaker {
             for (let q = 0; q < 4; q++) {
               const qx = q % 2;
               const qy = q >> 1;
-              ctx.fillStyle = (x * 2 + qx + y * 2 + qy) % 2 === 0 ? '#FFFFFF' : '#FF2E63';
+              ctx.fillStyle = (x * 2 + qx + y * 2 + qy) % 2 === 0 ? TILE_COLORS.finishA : TILE_COLORS.finishB;
               ctx.fillRect(x + qx * 0.5, y + qy * 0.5, 0.5 + onePx, 0.5 + onePx);
             }
       },

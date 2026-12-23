@@ -1,9 +1,9 @@
 import type { InteractionEvent } from '../level/EntityWorld';
 import type { LevelManager } from '../level/LevelManager';
-import type { CheckpointDef, Vec2 } from '../level/types';
+import { TileType, type CheckpointDef, type PrismColor, type Vec2 } from '../level/types';
 import type { PlayerPhysics, SteerInput } from '../physics/PlayerPhysics';
 
-export type DeathCause = 'fall' | 'saw' | 'spike' | 'laser' | 'gate' | 'avalanche';
+export type DeathCause = 'fall' | 'saw' | 'spike' | 'laser' | 'gate' | 'avalanche' | 'lava';
 
 /** Everything that happened during one fixed simulation step (for effects, audio, AI). */
 export type SimEvent =
@@ -16,6 +16,8 @@ export type SimEvent =
   | { kind: 'crystal'; at: Vec2 }
   | { kind: 'key'; at: Vec2 }
   | { kind: 'star'; at: Vec2; id: number }
+  | { kind: 'lantern'; at: Vec2 }
+  | { kind: 'prism'; at: Vec2; color: PrismColor }
   | { kind: 'checkpoint'; cp: CheckpointDef }
   | { kind: 'finish' };
 
@@ -35,6 +37,8 @@ export const simStep = (lv: LevelManager, p: PlayerPhysics, input: SteerInput, d
   const raft = p.airborne ? null : lv.world.raftAt(p.pos.x, p.pos.y);
   p.carry.x = raft ? raft.vel.x : 0;
   p.carry.y = raft ? raft.vel.y : 0;
+  // Gusts push sideways on ice; snow shelters, and rafts hold you.
+  if (!raft && !p.airborne && !p.spawnHold && p.surface !== TileType.Snow) lv.world.windAt(p.pos, p.carry);
   p.deck = raft ? { x: raft.pos.x, y: raft.pos.y, hx: raft.cfg.size.x / 2, hy: raft.cfg.size.y / 2 } : null;
   p.step(dt, input, lv);
 
@@ -48,7 +52,8 @@ export const simStep = (lv: LevelManager, p: PlayerPhysics, input: SteerInput, d
     else if (ev === 'hop-ready') out.push({ kind: 'hop-ready' });
     else if (ev === 'land') out.push({ kind: 'land' });
     else if (ev === 'fall') {
-      out.push({ kind: 'death', cause: 'fall' });
+      // The crumbling track counts as an avalanche: a rescue would only drop you again.
+      out.push({ kind: 'death', cause: lv.world.goneAt(Math.floor(p.pos.x), Math.floor(p.pos.y)) ? 'avalanche' : 'fall' });
       return;
     }
   }
@@ -69,6 +74,12 @@ export const simStep = (lv: LevelManager, p: PlayerPhysics, input: SteerInput, d
       case 'crystal':
         p.refillHop();
         out.push({ kind: 'crystal', at: ev.at });
+        break;
+      case 'lantern':
+        out.push({ kind: 'lantern', at: ev.at });
+        break;
+      case 'prism':
+        out.push({ kind: 'prism', at: ev.at, color: ev.color });
         break;
       case 'key':
         out.push({ kind: 'key', at: ev.at });

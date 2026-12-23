@@ -51,6 +51,10 @@ export const CRACK_RESTORE = 5.0; // s until a collapsed tile reforms
 export const BUMPER_IMPULSE = 1.15; // speed multiplier after a bounce
 export const BUMPER_HOLD = 0.25; // s at full impulse before decaying
 
+// ---- Frost Rush (full Frost Energy on levels without the hop) ----
+export const RUSH_IMPULSE = 1.3; // speed multiplier
+export const RUSH_TIME = 1.3; // s at full speed before decaying
+
 // ---- Input ----
 /** Mouse must be at least this far (tiles) from the player to steer. */
 export const MOUSE_DEADZONE = 0.35;
@@ -65,7 +69,12 @@ export const DEATH_RESPAWN_AT = 0.32; // s (camera pull ends, player re-appears)
 export const SPAWN_POP_TIME = 0.22; // s bounce-in animation
 
 // ---- Camera ----
-export const CAMERA_LOOKAHEAD = 2.8; // tiles ahead along velocity
+/** The camera leads by this many seconds of travel, so faster ice shows more of the road. */
+export const CAMERA_LOOK_TIME = 2.8 / ICE_SPEED;
+/** …but never by more than this fraction of the view on either axis. */
+export const CAMERA_LOOK_MAX = 0.3;
+/** Portrait screens zoom out until at least this many tiles fit across. */
+export const CAMERA_MIN_TILES_X = 14;
 export const CAMERA_FOLLOW_RATE = 7.5; // 1/s exponential follow
 export const CAMERA_LOOK_RATE = 3.2; // 1/s look-ahead vector smoothing
 /** Target number of tiles² visible on screen; scale adapts to viewport area. */
@@ -87,14 +96,19 @@ export interface ThemePalette {
 
 export type ThemeId = 'glacier' | 'rift' | 'magma' | 'fairy' | 'rainbow';
 
+/** Same danger colour in every world, never used by scenery, so it can be learned once. */
+export const HAZARD = '#FF2456';
+/** Dark outline around every hazard: readable on any ice. */
+export const HAZARD_EDGE = '#2B0616';
+
 export const THEMES: Record<ThemeId, ThemePalette> = {
-  glacier: { abyss: '#0B1D3A', iceTop: '#5CE1E6', iceSide: '#1E6B8C', hazard: '#FF2E63' },
-  rift: { abyss: '#140B2D', iceTop: '#63F5FF', iceSide: '#284B8A', hazard: '#FF1E8E' },
-  magma: { abyss: '#1F0B0B', iceTop: '#74EBD5', iceSide: '#2C5364', hazard: '#FF6B00' },
+  glacier: { abyss: '#0B1D3A', iceTop: '#5CE1E6', iceSide: '#1E6B8C', hazard: HAZARD },
+  rift: { abyss: '#140B2D', iceTop: '#63F5FF', iceSide: '#284B8A', hazard: HAZARD },
+  magma: { abyss: '#1F0B0B', iceTop: '#74EBD5', iceSide: '#2C5364', hazard: HAZARD },
   /** Spirit Glade: jade crystal ice under a firefly night. */
-  fairy: { abyss: '#08201F', iceTop: '#7CF2C9', iceSide: '#1D6B60', hazard: '#FF4FD8' },
+  fairy: { abyss: '#08201F', iceTop: '#7CF2C9', iceSide: '#1D6B60', hazard: HAZARD },
   /** Rainbow Dream: pastel candy ice in a twilight sky. */
-  rainbow: { abyss: '#4E3C9C', iceTop: '#D2F0FF', iceSide: '#7C66D6', hazard: '#FF3D7F' },
+  rainbow: { abyss: '#4E3C9C', iceTop: '#D2F0FF', iceSide: '#7C66D6', hazard: HAZARD },
 };
 
 export const TILE_COLORS = {
@@ -104,5 +118,5 @@ export const TILE_COLORS = {
   cracked: '#B8D8E8',
   curse: '#A855F7',
   finishA: '#FFFFFF',
-  finishB: '#FF2E63',
+  finishB: '#22335C',
 };

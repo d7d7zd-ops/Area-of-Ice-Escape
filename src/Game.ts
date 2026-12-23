@@ -1,5 +1,8 @@
 import { DEATH_HITSTOP, DEATH_RESPAWN_AT, FIXED_DT, HOP_DISTANCE, SPAWN_POP_TIME, THEMES } from './config/constants';
-import type { SkinId, TrailId } from './config/cosmetics';
+import type { HaloId, SkinId, TrailId } from './config/cosmetics';
+import { NO_PERK, perkOf } from './config/perks';
+import { PRISM } from './render/EntityRenderer';
+import { skinColors, type Mood } from './render/SkinRenderer';
 import { Trail } from './render/TrailRenderer';
 import { sound } from './audio/SoundEngine';
 import { Camera } from './engine/Camera';
@@ -7,10 +10,12 @@ import { GameLoop } from './engine/GameLoop';
 import { InputManager, type MetaKey } from './engine/InputManager';
 import { easeOutBack, lerp } from './engine/MathUtil';
 import { simStep, type DeathCause, type SimEvent } from './engine/SimCore';
+import { Assist } from './level/Assist';
+import { FrostEnergy } from './level/FrostEnergy';
 import { Bot, type BotRoute } from './level/Bot';
 import { GhostRecorder } from './level/GhostRecorder';
 import { LevelManager } from './level/LevelManager';
-import { TileType, type LevelData } from './level/types';
+import { TileType, type LevelData, type Vec2 } from './level/types';
 import { PlayerPhysics, mouseTargetAngle, type SteerInput } from './physics/PlayerPhysics';
 import { ParticleSystem } from './render/ParticleSystem';
 import { Renderer, type FrameView, type FxItem } from './render/Renderer';
@@ -22,6 +27,12 @@ export interface LoadOptions {
   timeScale?: number;
   /** Ghost / best-time storage key (default `L<id>`). */
   ghostKey?: string;
+  /** Offer the Frost Shield and section skip to a stuck player. */
+  assist?: boolean;
+  /** Frost Energy trial. */
+  frost?: boolean;
+  /** Next level of the same run: a spent cushion stays spent. */
+  sameRun?: boolean;
 }
 
 export interface GameOptions {
@@ -41,6 +52,8 @@ export class Game {
   readonly camera = new Camera();
   readonly levels = new LevelManager();
   readonly player = new PlayerPhysics();
+  readonly assist = new Assist();
+  readonly frost = new FrostEnergy();
   readonly particles = new ParticleSystem(700);
   private readonly renderer: Renderer;
 
@@ -71,9 +84,10 @@ export class Game {
   private roll = 0;
   /** Equipped cosmetics. */
   skin: SkinId = 'black-cat';
-  trailStyle: TrailId = 'ice-mist';
+  trailStyle: TrailId = 'none';
+  halo: HaloId = 'halo-none';
   /** UI hooks. */
-  onCleared: ((r: { time: number; deaths: number; starIds: number[]; newBest: boolean }) => void) | null = null;
+  onCleared: ((r: { time: number; deaths: number; starIds: number[]; newBest: boolean; skipped: boolean; style: number | null }) => void) | null = null;
   onDeath: ((cause: DeathCause) => void) | null = null;
   onMetaKey: ((k: MetaKey) => void) | null = null;
   /** Called every rendered frame (HUD refresh). */
@@ -83,6 +97,8 @@ export class Game {
   /** Attract-mode demo: silent autopilot; `onDemoEnd` fires when the run ends. */
   demo = false;
   onDemoEnd: (() => void) | null = null;
+  /** Fires each time Frost Energy fills up. */
+  onFrostFull: (() => void) | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -113,15 +129,23 @@ export class Game {
     this.loop.timeScale = opts.timeScale ?? 1;
     this.ghost.load(opts.ghostKey ?? `L${level.id}`);
     this.ghostEnabled = opts.ghostKey !== '__demo';
+    this.assist.enabled = !!opts.assist;
     this.player.hopUnlocked = level.unlockHop || this.opts.forceHop;
-    this.input.hopEnabled = this.player.hopUnlocked;
-    this.restartLevel();
+    this.frost.enabled = !!opts.frost;
+    this.input.hopEnabled = this.player.hopUnlocked || this.frost.enabled;
+    this.restartLevel(opts.sameRun);
   }
 
-  restartLevel(): void {
+  restartLevel(sameRun = false): void {
+    // Demos follow a route timed for the plain rules.
+    const perk = this.demo ? NO_PERK : perkOf(this.skin, this.trailStyle, this.halo);
+    this.player.perk = this.assist.perk = perk;
+    this.levels.setPerk(perk);
     this.trail.clear();
     if (this.autopilot) this.autopilot.bot = new Bot(this.autopilot.route, this.autopilot.waits);
     this.levels.restart();
+    this.assist.reset(sameRun);
+    this.frost.reset();
     this.ghost.reset();
     this.newBest = false;
     this.clearedSent = false;
@@ -135,6 +159,8 @@ export class Game {
 
   private spawnAt(): void {
     this.player.reset(this.levels.activeCheckpoint);
+    this.assist.clearSpots();
+    this.mood = 'calm';
     this.curl = 0;
     this.trail.cut();
     this.spawnPopT = 0;
@@ -224,10 +250,13 @@ export class Game {
             deaths: lv.deaths,
             starIds: lv.world.stars.filter((s) => s.taken).map((s) => s.cfg.id),
             newBest: this.newBest,
+            skipped: this.assist.skipped,
+            style: this.frost.enabled ? this.frost.points : null,
           });
       }
       lv.tick(dt, false);
       this.input.sample();
+      this.curl += -this.curl * Math.min(1, dt * 6); // stand up and stretch
       this.player.speed *= Math.exp(-4 * dt);
       this.player.prevPos = { ...this.player.pos };
       const v = this.player.velocity;
@@ -239,16 +268,22 @@ export class Game {
 
     const steer = this.resolveInput();
     const p = this.player;
+    const spent = this.frost.spend(p, steer);
+    if (spent) this.onFrostSpent(spent);
     simStep(lv, p, steer, dt, this.events);
+    this.assist.update(lv, p, dt);
     if (this.ghostEnabled && (lv.timerRunning || this.events.some((e) => e.kind === 'finish'))) this.ghost.record(p.pos.x, p.pos.y, p.heading, true);
     for (const ev of this.events) {
       switch (ev.kind) {
         case 'death':
-          this.kill(ev.cause);
+          if (this.assist.immuneTo(ev.cause)) break;
+          if (this.assist.rescue(p, ev.cause)) this.onRescued();
+          else this.kill(ev.cause);
           return;
         case 'hop': {
           sound.hop();
-          const to = { x: ev.from.x + Math.cos(p.heading) * HOP_DISTANCE, y: ev.from.y + Math.sin(p.heading) * HOP_DISTANCE };
+          const reach = HOP_DISTANCE * p.perk.hopRange;
+          const to = { x: ev.from.x + Math.cos(p.heading) * reach, y: ev.from.y + Math.sin(p.heading) * reach };
           this.particles.afterimages(ev.from, to, p.heading, '#BFF6FF');
           this.particles.puff(ev.from.x, ev.from.y, 8, 'rgba(200,250,255,0.9)', 1.2);
           this.trail.cut();
@@ -273,7 +308,14 @@ export class Game {
         case 'crystal':
           sound.crystal();
           this.particles.puff(ev.at.x, ev.at.y, 12, '#FF5CF0', 3);
-          this.addFx('ring', ev.at.x, ev.at.y, '#FF8DF3', 0.45, undefined, 1.2);
+          break;
+        case 'lantern':
+          sound.lantern();
+          this.particles.puff(ev.at.x, ev.at.y - 0.4, 10, '#E6FF96', 2);
+          break;
+        case 'prism':
+          sound.prism(ev.color);
+          this.particles.puff(ev.at.x, ev.at.y, 12, PRISM[ev.color], 3);
           break;
         case 'key':
           sound.key();
@@ -282,28 +324,29 @@ export class Game {
         case 'star':
           sound.star();
           this.particles.burstShards(ev.at.x, ev.at.y, ['#FFD400', '#FFF3A0'], 10);
-          this.addFx('ring', ev.at.x, ev.at.y, '#FFE14D', 0.5, undefined, 1.6);
-          this.addFx('text', ev.at.x, ev.at.y, '#FFE14D', 1.0, '+★', 0.6);
           break;
         case 'checkpoint':
+          this.frost.checkpoint();
           sound.checkpoint();
           this.particles.puff(p.pos.x, p.pos.y, 14, '#33E1FF', 3);
-          this.addFx('ring', ev.cp.pos.x, ev.cp.pos.y, '#33E1FF', 0.6, undefined, 2.2);
-          this.addFx('text', ev.cp.pos.x, ev.cp.pos.y - 0.6, '#BFF6FF', 1.1, 'CHECKPOINT', 0.42);
+          if (this.assist.checkpoint()) this.say('NEW SHIELD!', '#BFF6FF');
           break;
         case 'finish':
           this.clearedT = 0;
           sound.stopContinuous();
           sound.victory();
-          this.newBest = this.ghostEnabled ? this.ghost.finish(lv.time) : false;
+          this.newBest = this.ghostEnabled && !this.assist.skipped ? this.ghost.finish(lv.time) : false;
           for (let i = 0; i < 7; i++) this.particles.burstShards(p.pos.x, p.pos.y, ['#FF2E63', '#FFD400', '#5CE1E6', '#FFFFFF', '#A855F7', '#7CFF6B'], 10);
-          this.addFx('ring', p.pos.x, p.pos.y, '#FFFFFF', 0.7, undefined, 3);
           break;
         default:
           break;
       }
     }
 
+    this.updateFrost(dt);
+    this.updateMood(dt);
+    // Fireproof fur is not forever: it smokes while it holds.
+    if (lv.world.lavaSince !== null && Math.random() < dt * 40) this.particles.puff(p.pos.x, p.pos.y, 2, '#FFC24D', 1.6);
     if (p.moving && !p.airborne) this.trail.push(p.pos, this.simTime);
     this.trail.prune(this.simTime);
     if (this.hopFlash > 0) this.hopFlash = Math.max(0, this.hopFlash - dt * 3.5);
@@ -375,12 +418,55 @@ export class Game {
       const d = (p.pos.x - a.pos.x) * a.cfg.direction.x + (p.pos.y - a.pos.y) * a.cfg.direction.y;
       rumble = Math.max(rumble, 1 - Math.min(1, Math.max(0, d) / 9));
     }
+    const gap = this.levels.world.breakBehind(p.pos);
+    if (gap !== null) rumble = Math.max(rumble, 1 - Math.min(1, gap / 9));
     sound.updateRumble(rumble);
+    this.zoneSounds();
   }
 
-  private addFx(kind: FxItem['kind'], x: number, y: number, color: string, life: number, text?: string, size?: number): void {
-    if (this.fx.length > 24) this.fx.shift();
-    this.fx.push({ kind, x, y, age: 0, life, color, ...(text !== undefined ? { text } : {}), ...(size !== undefined ? { size } : {}) });
+  private gusting = false;
+  private beatTurn = -1;
+  private flooding = false;
+  /** Announce gusts and tides close to the player. */
+  private zoneSounds(): void {
+    const { x, y } = this.player.pos;
+    const close = (c: { from: Vec2; to: Vec2 }): boolean => Math.hypot(x - (c.from.x + c.to.x) / 2, y - (c.from.y + c.to.y) / 2) < 9;
+    const w = this.levels.world;
+    const gust = w.winds.some((g) => g.power > 0 && close(g.cfg));
+    const flood = w.tides.some((t) => t.phase === 'active' && t.progress < 0.3 && close(t.cfg));
+    if (gust && !this.gusting) sound.gust();
+    if (flood && !this.flooding) sound.lava();
+    const open = w.beats.filter((b) => b.on && b.pts.some((q) => Math.hypot(q.x - x, q.y - y) < 7)).sort((a, b) => b.left - a.left)[0]; // the latest to open
+    const turn = open ? open.cfg.group : -1;
+    if (turn >= 0 && turn !== this.beatTurn) sound.beat(turn);
+    this.beatTurn = turn;
+    this.gusting = gust;
+    this.flooding = flood;
+  }
+
+  private mood: Mood = 'calm';
+  private moodT = 0;
+  /** The kitten squints through hard carves and panics when it is about to slide off. */
+  private updateMood(dt: number): void {
+    const p = this.player;
+    this.moodT -= dt;
+    let next: Mood = 'calm';
+    if (p.moving && !p.airborne && p.surface !== TileType.Snow) {
+      const v = p.velocity;
+      const ahead = this.levels.surfaceAt(p.pos.x + v.x * 0.16, p.pos.y + v.y * 0.16);
+      if (p.surface === TileType.Void || ahead === TileType.Void) next = 'scared';
+      else if (p.turnIntensity > 0.9 && Math.abs(p.slip) > 0.3) next = 'squint';
+    }
+    // Hold a face for a moment so it reads and never flickers.
+    if (next === this.mood || (next === 'calm' && this.moodT > 0)) return;
+    this.mood = next;
+    this.moodT = 0.3;
+  }
+
+  /** Word floating over the skater. Only for rare, important news, and never two at once. */
+  private say(text: string, color: string): void {
+    this.fx.length = 0;
+    this.fx.push({ text, color, age: 0, life: 1 });
   }
 
   /** Hand the controls to a route-following bot (or back to the player with null). */
@@ -426,6 +512,69 @@ export class Game {
     };
   }
 
+  /** The Frost Shield took the hit: burst the bubble and wait for the player to steer again. */
+  private onRescued(): void {
+    const { x, y } = this.player.pos;
+    this.frost.interrupt();
+    this.curl = 0;
+    this.trail.cut();
+    this.input.flush();
+    sound.stopContinuous();
+    sound.crystal();
+    this.camera.shake(0.12, 0.15);
+    this.particles.burstShards(x, y, ['#DFFBFF', '#8FF6FF', '#FFFFFF'], 12);
+    this.say('SAVED!', '#BFF6FF');
+  }
+
+  /** Charge Frost Energy and show what earned it. */
+  private updateFrost(dt: number): void {
+    const f = this.frost;
+    if (!f.enabled || this.levels.state === 'cleared') return;
+    const p = this.player;
+    f.update(this.levels, p, dt);
+    if (f.skimSide && Math.random() < dt * 45) {
+      const a = p.velDir + (f.skimSide * Math.PI) / 2;
+      const nx = Math.cos(a);
+      const ny = Math.sin(a);
+      this.particles.chips(p.pos.x + nx * 0.45, p.pos.y + ny * 0.45, nx, ny, '#DFFBFF');
+    }
+    for (const e of f.events) {
+      if (e.kind === 'full') {
+        sound.frostFull();
+        if (!this.fx.length) this.say('READY!', '#FFE14D');
+        this.onFrostFull?.();
+      } else {
+        sound.chain(e.combo);
+      }
+    }
+  }
+
+  private onFrostSpent(kind: 'hop' | 'rush'): void {
+    const { x, y } = this.player.pos;
+    this.particles.burstShards(x, y, ['#FFE14D', '#FFFFFF', '#8FF6FF'], 8);
+    if (kind === 'rush') sound.rush();
+  }
+
+  /** Move on to the next checkpoint, or clear the level when stuck on its last section. */
+  skipSection(): void {
+    const lv = this.levels;
+    if (!this.assist.canSkip(lv)) return;
+    this.assist.skipped = true;
+    if (lv.skipCheckpoint()) {
+      lv.state = 'playing';
+      lv.respawnReset();
+      this.spawnAt();
+      this.camera.pullTo(lv.activeCheckpoint.pos, 0.35);
+      sound.checkpoint();
+    } else {
+      lv.state = 'cleared';
+      lv.timerRunning = false;
+      this.clearedT = 0;
+      this.player.speed = 0;
+      sound.stopContinuous();
+    }
+  }
+
   /** Death: shatter, 70 ms hit-stop, shake, camera pull, respawn at 320 ms. */
   kill(cause: DeathCause): void {
     this.lastDeathCause = cause;
@@ -434,9 +583,14 @@ export class Game {
     const p = this.player;
     const pal = THEMES[lv.level.theme];
     const n = 18 + Math.floor(Math.random() * 7);
-    const shards = this.skin === 'black-cat' ? ['#1B1B26', pal.iceTop, '#FFFFFF', '#E8314A'] : ['#E9FBFF', pal.iceTop, '#FFFFFF', pal.iceSide];
-    this.particles.burstShards(p.pos.x, p.pos.y, shards, n);
+    if (cause === 'fall') this.particles.puff(p.pos.x, p.pos.y, 6, '#FFFFFF', 1.6); // tumbles down instead of shattering
+    else if (cause === 'lava') {
+      this.particles.burstShards(p.pos.x, p.pos.y, ['#FF8A2A', '#FFC24D', '#3A2A2A'], n);
+      this.particles.puff(p.pos.x, p.pos.y, 10, 'rgba(90,80,85,0.9)', 1.8);
+    } else this.particles.burstShards(p.pos.x, p.pos.y, [...skinColors(this.skin), pal.iceTop, '#FFFFFF'], n);
     lv.registerDeath();
+    this.assist.onDeath(lv);
+    this.frost.fail();
     sound.crash();
     sound.stopContinuous();
     lv.state = 'dying';
@@ -472,6 +626,7 @@ export class Game {
     const p = this.player;
     const lv = this.levels;
     const dying = lv.state === 'dying';
+    const falling = dying && this.lastDeathCause === 'fall';
     const a = Math.min(1, Math.max(0, alpha));
     const pos = { x: lerp(p.prevPos.x, p.pos.x, a), y: lerp(p.prevPos.y, p.pos.y, a) };
     const touch = this.input.mode === 'touch' && !this.opts.capture && !this.demo && this.input.enabled;
@@ -484,7 +639,9 @@ export class Game {
       player: {
         pos,
         heading: p.heading,
-        visible: !dying,
+        visible: !dying || falling,
+        fall: falling ? Math.min(1, this.dyingT / (DEATH_RESPAWN_AT - DEATH_HITSTOP)) : null,
+        mood: lv.state === 'cleared' ? 'happy' : this.mood,
         scale: easeOutBack(this.spawnPopT),
         hopReadiness: p.hopReadiness,
         hopUnlocked: p.hopUnlocked,
@@ -494,7 +651,12 @@ export class Game {
         hopFlash: this.hopFlash,
         curl: this.curl,
         roll: this.roll,
+        blink: this.assist.immunity > 0 && Math.sin(this.simTime * 24) < 0,
+        frost: this.frost.enabled ? this.frost.energy : null,
+        action: p.hopUnlocked ? 'HOP' : 'RUSH',
         skin: this.skin,
+        halo: this.halo,
+        light: p.perk.light,
       },
       trail: { trail: this.trail, style: this.trailStyle, now: this.simTime },
       coinsTaken: this.coinsTaken,
@@ -503,7 +665,7 @@ export class Game {
       ghost: this.ghostView(),
       hud: { level: lv.level.id, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, show: false },
       touch: {
-        hopButton: touch && p.hopUnlocked ? this.input.hopButton : null,
+        hopButton: touch && this.input.hopEnabled ? this.input.hopButton : null,
         stick: touch ? this.input.stick : null,
       },
       overlay: null,
@@ -520,9 +682,9 @@ export class Game {
   }
 
   /** Snapshot for the DOM HUD. */
-  get hud(): { id: number; name: string; deaths: number; time: number; stars: number; starsTotal: number } {
+  get hud(): { id: number; name: string; deaths: number; time: number; stars: number; starsTotal: number; par: number; canSkip: boolean; skipped: boolean; style: number | null; combo: number; energy: number; shield: boolean } {
     const lv = this.levels;
-    return { id: lv.level.id, name: lv.level.name, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, starsTotal: lv.world.stars.length };
+    return { id: lv.level.id, name: lv.level.name, deaths: lv.deaths, time: lv.time, stars: lv.world.starsTaken, starsTotal: lv.world.stars.length, par: lv.level.parTime, canSkip: this.assist.canSkip(lv), skipped: this.assist.skipped, style: this.frost.enabled ? this.frost.points : null, combo: this.frost.combo, energy: this.frost.energy, shield: this.assist.shield };
   }
 }
 

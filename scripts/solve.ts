@@ -21,11 +21,14 @@ for (const w of WORLDS) {
     const n = solveLevel(L.data, L.route, 8, 1);
     const h = solveLevel(L.data, L.route, 8, L.hardScale);
     let resp = true;
-    if (L.data.entities.some((e) => e.type === 'avalanche')) resp = verifyRespawns(L.data, L.route, 1.4, n.waits).ok;
-    const ok = n.ok && h.ok && !errs && resp;
+    if (L.data.entities.some((e) => e.type === 'avalanche' || e.type === 'collapse')) resp = verifyRespawns(L.data, L.route, 1.4, n.waits).ok;
+    // A marked shortcut must work, and must be worth it.
+    const f = L.fast && solveLevel(L.data, L.fast, 8, 1);
+    const cut = !f || (f.ok && f.best.time < n.best.time - 0.4);
+    const ok = n.ok && h.ok && !errs && resp && cut;
     if (!ok) failures++;
     console.log(
-      `${ok ? 'SOLVED' : 'FAILED'} ${levelLabel(l.id).padEnd(5)} ${l.name.padEnd(22)} normal ${n.best.time.toFixed(1).padStart(5)}s (par ${String(L.data.parTime).padStart(3)})  hard×${L.hardScale} ${h.ok ? 'ok' : 'FAIL'}${resp ? '' : '  RESPAWN-FAIL'}` +
+      `${ok ? 'SOLVED' : 'FAILED'} ${levelLabel(l.id).padEnd(5)} ${l.name.padEnd(22)} normal ${n.best.time.toFixed(1).padStart(5)}s (par ${String(L.data.parTime).padStart(3)})  hard×${L.hardScale} ${h.ok ? 'ok' : 'FAIL'}${resp ? '' : '  RESPAWN-FAIL'}${f ? `  shortcut ${f.best.time.toFixed(1)}s${cut ? '' : ` FAIL ${f.best.result} at ${f.best.deathAt?.x.toFixed(1)},${f.best.deathAt?.y.toFixed(1)}`}` : ''}` +
         (n.ok ? '' : `  → ${n.best.result} ${n.best.deathCause ?? ''} at (${n.best.deathAt?.x.toFixed(1)}, ${n.best.deathAt?.y.toFixed(1)})`),
     );
   }

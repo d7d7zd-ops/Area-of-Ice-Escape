@@ -2,15 +2,25 @@
  * Headless mechanics tests: drives LevelManager + PlayerPhysics exactly like Game.update does
  * (minus rendering) and asserts each terrain / entity behaves per spec.
  */
-import { CRACK_DELAY, FIXED_DT, ICE_SPEED, NITRO_SPEED, HOP_COOLDOWN } from '../src/config/constants';
+import { CRACK_DELAY, FIXED_DT, ICE_SPEED, NITRO_SPEED, HOP_COOLDOWN, HOP_DASH_TIME } from '../src/config/constants';
 import { simStep, type SimEvent } from '../src/engine/SimCore';
 import { LevelManager } from '../src/level/LevelManager';
 import { validateLevel } from '../src/level/LevelValidator';
 import { GhostRecorder, ghostCodec } from '../src/level/GhostRecorder';
 import { generateDaily, utcDateKey } from '../src/level/DailyGenerator';
+import { Assist, SKIP_DEATHS } from '../src/level/Assist';
 import { solveLevel } from '../src/level/Bot';
+import { GENERATED_IDS, WORLDS, getLevel, levelLabel, parOf } from '../src/level/campaign/worlds';
+import { FROST_LEVELS, FrostEnergy, gradeFor } from '../src/level/FrostEnergy';
+import { LESSONS, TIPS, mechanicsIn, practiceRoom, type Lesson, type Tip } from '../src/level/levels/practice';
+import { Camera } from '../src/engine/Camera';
+import { nitroFlow } from '../src/level/NitroFlow';
+import { HALO_PERKS, NO_PERK, PERKS, TRAIL_PERKS, perkOf } from '../src/config/perks';
+import { SKINS, TRAILS, type SkinId } from '../src/config/cosmetics';
+import { Storage } from '../src/engine/Storage';
+import { medalsFor, Progress } from '../src/level/Progress';
 import { GridBuilder } from '../src/level/levels/builder';
-import { TileType, type EntityConfig, type LevelData } from '../src/level/types';
+import { TileType, stormPower, type EntityConfig, type LevelData } from '../src/level/types';
 import { PlayerPhysics, type SteerInput } from '../src/physics/PlayerPhysics';
 
 let failures = 0;
@@ -284,6 +294,456 @@ const sim = (level: LevelData): Sim => {
   }
   check('daily: 30 consecutive days validate and solve', ok === 30, `${ok}/30`);
   check('daily: utc key format', /^\d{4}-\d{2}-\d{2}$/.test(utcDateKey()));
+}
+
+// ---- Nitro arrows point the way the skater travels, on every campaign level and daily ----
+{
+  const wrong = new Set<string>();
+  let tiles = 0;
+  const checkFlow = (name: string, lv: LevelData, path: { x: number; y: number }[]): void => {
+    const flow = nitroFlow(lv);
+    for (let i = 0; i + 2 < path.length; i++) {
+      const p = path[i]!;
+      const q = path[i + 2]!;
+      const x = Math.floor(p.x);
+      const y = Math.floor(p.y);
+      if (lv.grid[y]?.[x] !== TileType.NitroIce || Math.hypot(q.x - p.x, q.y - p.y) < 0.3) continue;
+      tiles++;
+      const a = flow.get(y * lv.width + x);
+      if (a === undefined || Math.cos(a) * (q.x - p.x) + Math.sin(a) * (q.y - p.y) <= 0) wrong.add(name);
+    }
+  };
+  for (const w of WORLDS) for (const l of w.levels) {
+    const L = getLevel(l.id);
+    if (L.data.nitroPaths) checkFlow(levelLabel(l.id), L.data, solveLevel(L.data, L.route).best.path);
+  }
+  let mirrored = 0;
+  for (let i = 0; i < 40; i++) {
+    const d = generateDaily(new Date(Date.UTC(2027, 0, 1) + i * 86400000).toISOString().slice(0, 10));
+    if (d.modifier !== 'Mirror Mode' || !d.level.nitroPaths) continue;
+    mirrored++;
+    checkFlow(`daily ${d.date}`, d.level, solveLevel(d.level, d.route, 6).best.path);
+  }
+  check('nitro: arrows follow the lane', !wrong.size && tiles > 500 && mirrored > 0, wrong.size ? [...wrong].join(' ') : `${tiles} samples, ${mirrored} mirrored dailies`);
+}
+
+// ---- Gold par: one rule for the whole campaign ----
+{
+  const off = WORLDS.flatMap((w) => w.levels).filter((l) => {
+    const L = getLevel(l.id);
+    return parOf(l.id) !== L.data.parTime || L.data.parTime !== Math.ceil(solveLevel(L.data, L.route).best.time * 1.2);
+  });
+  check('par: every level is the bot time + 20%', !off.length, off.map((l) => levelLabel(l.id)).join(' '));
+}
+
+// ---- Help for stuck players ----
+{
+  const s = sim(lane(TileType.Ice, [{ type: 'saw', waypoints: [{ x: 14, y: 10 }, { x: 14, y: 10.01 }], speed: 0.01, radius: 0.45 }]));
+  const a = new Assist();
+  const die = (n: number): void => { for (let i = 0; i < n; i++) { s.lv.registerDeath(); a.onDeath(s.lv); } };
+  die(NO_PERK.shieldDeaths);
+  check('assist: nothing outside the campaign', !a.shield);
+  s.lv.restart();
+  a.enabled = true;
+  die(NO_PERK.shieldDeaths - 1);
+  check('assist: no shield before the 5th death', !a.shield);
+  die(1);
+  check('assist: shield on the 5th death at a checkpoint', a.shield && !a.canSkip(s.lv));
+  const ev: SimEvent[] = [];
+  const go = (sec: number): string | null => {
+    for (let i = 0; i < sec / FIXED_DT; i++) {
+      simStep(s.lv, s.p, { targetAngle: 0, turnAxis: 0, forward: false, hop: false, hopFromForward: false, intent: true }, FIXED_DT, ev);
+      a.update(s.lv, s.p, FIXED_DT);
+      for (const e of ev) if (e.kind === 'death' && !a.immuneTo(e.cause)) return e.cause;
+    }
+    return null;
+  };
+  const cause = go(5) as 'saw';
+  const hitX = s.p.pos.x;
+  const saved = a.rescue(s.p, cause);
+  check('assist: shield rewinds to solid ground and waits', cause === 'saw' && saved && !a.shield && s.p.spawnHold && s.p.pos.x < hitX - 2 && s.lv.surfaceAt(s.p.pos.x, s.p.pos.y) === TileType.Ice, `x ${hitX.toFixed(1)} → ${s.p.pos.x.toFixed(1)}`);
+  check('assist: brief immunity carries past the saw', go(1.2) === null && s.p.pos.x > 15.5);
+  a.shield = true;
+  check('assist: an avalanche ignores the shield', !a.rescue(s.p, 'avalanche') && a.shield);
+  die(SKIP_DEATHS - NO_PERK.shieldDeaths);
+  check('assist: skip offered after 10 deaths', a.canSkip(s.lv));
+  check('assist: a skipped run earns Bronze only', medalsFor(s.lv.level, 1, 0, 3, true).join() === 'bronze');
+
+  // Skip every section of every level that has gates: the last section must still be finishable.
+  const stuck: string[] = [];
+  for (const l of WORLDS.flatMap((w) => w.levels)) {
+    const L = getLevel(l.id);
+    if (!L.data.entities.some((e) => e.type === 'gate')) continue;
+    const lv = new LevelManager();
+    lv.load(L.data);
+    while (lv.skipCheckpoint());
+    lv.respawnReset();
+    if (lv.world.gates.some((g) => !g.open)) stuck.push(levelLabel(l.id));
+  }
+  check('assist: skipping never leaves a gate locked', !stuck.length, stuck.join(' '));
+}
+
+// ---- Practice rooms: solvable, contain what they teach, and come before the real thing ----
+{
+  const bad: string[] = [];
+  for (const m of Object.keys(LESSONS) as Lesson[]) {
+    const r = practiceRoom(m, 'glacier');
+    const s = solveLevel(r.data, r.route);
+    const errs = validateLevel(r.data).filter((i) => i.severity === 'error' && !i.message.includes('3 stars'));
+    if (!s.ok || s.best.time > 20) bad.push(`${m}: ${s.best.result} ${s.best.deathCause ?? ''} ${s.best.time.toFixed(1)}s at ${s.best.deathAt?.x.toFixed(1)}`);
+    if (!mechanicsIn(r.data).lessons.includes(m)) bad.push(`${m}: not in its own room`);
+    if (errs.length) bad.push(`${m}: ${errs[0]!.message}`);
+  }
+  check('practice: every room is solvable and shows its mechanic', !bad.length, bad.join(' | '));
+  const first = new Map<string, number>();
+  for (const l of WORLDS.flatMap((w) => w.levels)) {
+    const ms = mechanicsIn(getLevel(l.id).data);
+    for (const m of [...ms.lessons, ...ms.tips]) if (!first.has(m)) first.set(m, l.id);
+  }
+  const off = [...first].filter(([m, id]) => (LESSONS[m as Lesson] ?? TIPS[m as Tip]).intro !== id);
+  check('practice: lessons come with the level that introduces the mechanic', first.size === 20 && !off.length, off.join(' '));
+}
+
+// ---- Camera: road visible ahead, in seconds, once settled ----
+{
+  const ahead = (w: number, h: number, v: number): number => {
+    const c = new Camera();
+    c.resize(w, h);
+    let x = 0;
+    for (let i = 0; i < 240; i++) c.follow({ x: (x += v / 60), y: 0 }, { x: v, y: 0 }, 1 / 60);
+    return (c.left + w / c.scale - x) / v;
+  };
+  const r = ([[1280, 720], [390, 844], [844, 390]] as const).map(([w, h]) => `${w}×${h}: ice ${ahead(w, h, ICE_SPEED).toFixed(2)}s nitro ${ahead(w, h, NITRO_SPEED).toFixed(2)}s`);
+  check('camera: a portrait phone sees at least 1.2 s ahead on nitro', ahead(390, 844, NITRO_SPEED) >= 1.2, r.join(', '));
+}
+
+// ---- Frost Energy ----
+{
+  const still: SteerInput = { targetAngle: 0, turnAxis: 0, forward: false, hop: false, hopFromForward: false, intent: true };
+  const ride = (level: LevelData, y: number, sec: number, input: (i: number) => Partial<SteerInput> = () => ({})): { f: FrostEnergy; s: Sim; moves: string[]; died: boolean } => {
+    const s = sim(level);
+    s.p.reset({ id: 0, pos: { x: 8, y }, facing: 0 });
+    const f = new FrostEnergy();
+    f.enabled = true;
+    const moves: string[] = [];
+    let died = false;
+    const ev: SimEvent[] = [];
+    for (let i = 0; i < sec * 60 && !died; i++) {
+      const inp = { ...still, ...input(i) };
+      f.spend(s.p, inp);
+      simStep(s.lv, s.p, inp, FIXED_DT, ev);
+      died = ev.some((e) => e.kind === 'death');
+      if (!died) f.update(s.lv, s.p, FIXED_DT);
+      for (const e of f.events) moves.push(e.kind === 'move' ? e.move : e.kind);
+    }
+    return { f, s, moves, died };
+  };
+  const mid = ride(lane(TileType.Ice), 10, 3);
+  check('frost: safe sliding earns nothing', mid.f.points === 0 && mid.f.energy === 0);
+  const edge = ride(lane(TileType.Ice), 12.6, 2);
+  check('frost: skimming the edge charges', edge.moves.join() === 'skim' && edge.f.energy > 0.5 && !edge.died, `energy ${edge.f.energy.toFixed(2)}`);
+  const saw = (y: number): EntityConfig => ({ type: 'saw', waypoints: [{ x: 14, y }, { x: 14, y: y + 0.01 }], speed: 0.01, radius: 0.45 });
+  const gr = ride(lane(TileType.Ice, [saw(9)]), 10, 2.5);
+  check('frost: grazing a saw pays once', gr.moves.join() === 'graze' && !gr.died, gr.moves.join());
+  const circle = ride(lane(TileType.Ice), 10, 8, () => ({ targetAngle: null, turnAxis: 1 }));
+  check('frost: circling on the spot cannot fill the meter', !circle.died && circle.f.energy < 0.35, `energy ${circle.f.energy.toFixed(2)}`);
+
+  const fill = (hop: boolean): ReturnType<typeof ride> => {
+    const r = ride({ ...lane(TileType.Ice), unlockHop: hop }, 10, 1);
+    r.f.energy = 1;
+    return r;
+  };
+  const a = fill(false);
+  const before = a.s.p.speed;
+  const used = a.f.spend(a.s.p, { ...still, hop: true });
+  a.s.run(0.5);
+  check('frost: a full meter gives a rush without the hop', used === 'rush' && a.s.p.speed > before * 1.25 && a.f.energy === 0, `v ${before.toFixed(1)} → ${a.s.p.speed.toFixed(1)}`);
+  a.s.run(2);
+  check('frost: the rush wears off', Math.abs(a.s.p.speed - ICE_SPEED) < 0.01);
+  const b = fill(true);
+  check('frost: a ready hop does not cost energy', b.f.spend(b.s.p, { ...still, hop: true }) === null && b.f.full);
+  b.s.p.hopCooldown = HOP_COOLDOWN;
+  const x = b.s.p.pos.x;
+  const extra = b.f.spend(b.s.p, { ...still, hop: true });
+  b.s.run(0.1, { hop: true });
+  check('frost: a full meter gives an extra hop while recharging', extra === 'hop' && b.s.p.pos.x - x > 2);
+  b.f.checkpoint();
+  const kept = b.f.points;
+  b.f.energy = 0.5;
+  b.f.fail();
+  check('frost: a death empties the meter but keeps banked points', b.f.energy === 0 && b.f.points === kept);
+  check('frost: trial levels exist and grades are ordered', FROST_LEVELS.every((id) => getLevel(id)) && FROST_LEVELS.every((id) => gradeFor(id, 0, 30, 30) === 'C' && gradeFor(id, 6100, 30, 30) === 'S' && gradeFor(id, 6100, 90, 30) !== 'S'));
+}
+
+// ---- World mechanics ----
+{
+  const far = 30;
+  const gust: EntityConfig = { type: 'wind', from: { x: 8, y: 0 }, to: { x: far, y: 20 }, push: { x: 0, y: 2 }, cycleTime: 4, blowTime: 3, telegraphTime: 0.5 };
+  const w = sim(lane(TileType.Ice, [gust]));
+  w.run(0.4);
+  const y0 = w.p.pos.y;
+  w.run(1.6);
+  check('wind: pushes sideways on ice', w.p.pos.y - y0 > 0.8, `Δy=${(w.p.pos.y - y0).toFixed(2)}`);
+  const snow = sim(lane(TileType.Snow, [gust]));
+  snow.run(2);
+  check('wind: snow shelters', snow.p.pos.y === 10);
+
+  const tide = (phaseOffset: number): EntityConfig => ({ type: 'tide', from: { x: 12, y: 0 }, to: { x: 16, y: 20 }, cycleTime: 4, activeDuration: 2, telegraphTime: 1, phaseOffset });
+  const hot = sim(lane(TileType.Ice, [tide(0)]));
+  hot.run(3);
+  check('tide: flooded ice kills', hot.deaths[0] === 'lava', hot.deaths.join());
+  const cool = sim(lane(TileType.Ice, [tide(0.5)]));
+  cool.run(3);
+  check('tide: safe between waves', cool.deaths.length === 0);
+
+  const gapLane = lane(TileType.Ice, [
+    { type: 'prism', color: 1, pos: { x: 9, y: 10 } },
+    { type: 'bridge', color: 1, from: { x: 14, y: 8 }, to: { x: 21, y: 12 } },
+  ]);
+  for (const row of gapLane.grid) for (let x = 14; x < 21; x++) row[x] = TileType.Void;
+  const on = sim(gapLane);
+  on.run(3.6);
+  check('bridge: the matching prism makes it solid', on.deaths.length === 0 && on.p.pos.x > 21, `x=${on.p.pos.x.toFixed(1)} ${on.deaths.join()}`);
+  const off = sim({ ...gapLane, entities: gapLane.entities.filter((e) => e.type !== 'prism') });
+  off.run(3.6);
+  check('bridge: gone while its colour is off', off.deaths[0] === 'fall');
+  on.lv.respawnReset();
+  check('bridge: a respawn restores the banked colour', on.lv.world.prism === 0);
+
+  const lit = sim(lane(TileType.Ice, [{ type: 'lantern', pos: { x: 10, y: 10 } }]));
+  lit.run(2);
+  lit.lv.respawnReset();
+  const stays = lit.lv.world.lanterns[0]!.lit;
+  lit.lv.restart();
+  check('lantern: stays lit through deaths, out after a restart', stays && !lit.lv.world.lanterns[0]!.lit);
+}
+
+// ---- Generated campaign levels ----
+{
+  const gens = GENERATED_IDS.map((id) => getLevel(id).data);
+  const all = WORLDS.flatMap((w) => w.levels.map((l) => getLevel(l.id).data));
+  const uses = (t: EntityConfig['type'], w: number): number => all.filter((l) => Math.floor(l.id / 100) === w && l.entities.some((e) => e.type === t)).length;
+  check('worlds: each has its own mechanic', uses('wind', 1) >= 2 && uses('tide', 2) >= 3 && uses('lantern', 3) >= 3 && uses('bridge', 4) >= 4 && uses('beat', 4) >= 3, [uses('wind', 1), uses('tide', 2), uses('lantern', 3), uses('bridge', 4), uses('beat', 4)].join('/'));
+  const vertical = gens.filter((l) => l.height > l.width).length;
+  check('worlds: layouts vary', vertical >= 8 && vertical <= 24, `${vertical}/${gens.length} taller than wide`);
+}
+
+// ---- Collapsing track, whiteouts, shortcuts ----
+{
+  const path = [{ x: 6, y: 10 }, { x: 40, y: 10 }];
+  const crumble = (speed: number): LevelData => lane(TileType.Ice, [{ type: 'collapse', path, width: 6, speed, headStart: 2, triggerCheckpointId: 0 }]);
+  const slow = sim(crumble(3));
+  slow.run(4);
+  check('collapse: the track behind is gone, ahead it holds', slow.deaths.length === 0 && slow.lv.surfaceAt(7.5, 10.5) === TileType.Void && slow.lv.surfaceAt(slow.p.pos.x + 1, 10) === TileType.Ice, `${slow.deaths.join()} front ${slow.lv.world.collapses[0]!.front.toFixed(1)} x ${slow.p.pos.x.toFixed(1)} ${slow.lv.surfaceAt(7.5, 10.5)} ${slow.lv.surfaceAt(slow.p.pos.x + 1, 10)}`);
+  slow.lv.respawnReset();
+  check('collapse: a respawn restores the track', slow.lv.surfaceAt(7.5, 10.5) === TileType.Ice);
+  const fast = sim(crumble(9));
+  fast.run(4);
+  check('collapse: a faster break catches the skater', fast.deaths[0] === 'avalanche', fast.deaths.join());
+  const storm = { cycleTime: 6, blowTime: 2 };
+  check('storm: clear, white, clear again', stormPower(storm, 3.9) === 0 && stormPower(storm, 5) === 1 && stormPower(storm, 6.1) === 0);
+  const slowCuts = WORLDS.flatMap((w) => w.levels).flatMap((l) => {
+    const L = getLevel(l.id);
+    if (!L.fast) return [];
+    const f = solveLevel(L.data, L.fast);
+    return f.ok && f.best.time < solveLevel(L.data, L.route).best.time - 0.4 ? [] : [levelLabel(l.id)];
+  });
+  check('shortcuts: every one works and saves time', !slowCuts.length, slowCuts.join(' '));
+  check('hop: unlocked from 1-4 on', WORLDS[0]!.levels.every((l) => l.hop === l.id >= 104));
+}
+
+// ---- Lily pads ----
+{
+  const lv = lane(TileType.Ice, [{ type: 'leaf', pos: { x: 15, y: 10 }, radius: 2 }]);
+  for (const row of lv.grid) for (let x = 13; x < 78; x++) row[x] = TileType.Void;
+  const s = sim(lv);
+  s.run(2.1); // on the pad
+  const held = s.deaths.length === 0 && s.lv.surfaceAt(15, 10) === TileType.Ice && s.lv.world.leaves[0]!.t !== null;
+  s.lv.world.update(1.2, false);
+  const sunk = s.lv.surfaceAt(15, 10) === TileType.Void;
+  s.lv.respawnReset();
+  check('leaf: carries, sinks once used, back after a respawn', held && sunk && s.lv.surfaceAt(15, 10) === TileType.Ice, `${held} ${sunk} x ${s.p.pos.x.toFixed(1)}`);
+}
+
+// ---- Beat ice ----
+{
+  const T = 3;
+  const lv = lane(TileType.Ice, [
+    { type: 'beat', group: 0, path: [{ x: 14, y: 10 }, { x: 20, y: 10 }], width: 6, cycleTime: T },
+    { type: 'beat', group: 1, path: [{ x: 21, y: 10 }, { x: 27, y: 10 }], width: 6, cycleTime: T },
+  ]);
+  for (const row of lv.grid) for (let x = 13; x < 28; x++) row[x] = TileType.Void;
+  const s = sim(lv);
+  const at = (t: number, x: number): TileType => { s.lv.world.clock = t; s.lv.world.update(0, false); return s.lv.surfaceAt(x, 10); };
+  check('beat: groups take turns and overlap', at(0.5, 17) === TileType.Ice && at(2.5, 17) === TileType.Void && at(T - 0.1, 24) === TileType.Ice && at(1.7, 17) === TileType.Ice && at(1.7, 24) === TileType.Ice && at(1.0, 24) === TileType.Void);
+  const good = sim(lv);
+  good.lv.world.clock = T - 1.7; // reaches the first tile as it opens
+  good.run(5);
+  check('beat: ride the rhythm across', good.deaths.length === 0 && good.p.pos.x > 28, `${good.deaths.join()} x ${good.p.pos.x.toFixed(1)}`);
+  const bad = sim(lv);
+  bad.lv.world.clock = T * 0.65 - 1.9; // reaches it as it closes
+  bad.run(5);
+  check('beat: a closed tile drops you', bad.deaths[0] === 'fall', bad.deaths.join());
+}
+
+// ---- Old saves after the reorder ----
+{
+  const rec = (bestTime: number, stars: number[]) => ({ cleared: true, bestTime, bestDeaths: 0, medals: ['bronze', 'gold'], stars, plays: 1 });
+  Storage.set('save', { v: 2, hints: ['cat-hero', 'skins-2', 'trails-2', 'levels-2'], oneLife: {}, levels: { 101: rec(20, [0]), 102: rec(30, []), 103: rec(40, []), 104: rec(35, [1]), 105: rec(38, []), 106: rec(60, [0, 1, 2]) } });
+  const p = new Progress();
+  check('save: records follow their level through the reorder', p.record(106).stars.join() === '1' && p.record(108).stars.length === 3 && !p.record(104).cleared && p.record(108).bestTime === null && p.record(102).bestTime === 30 && p.record(106).medals.includes('gold'));
+  check('save: the next level is the new Ice Hop, and nothing cleared is locked', p.nextLevelId([101, 102, 103, 104, 105]) === 104 && p.isUnlocked(108) && new Progress().record(108).stars.length === 3);
+  Storage.remove('save');
+}
+
+// ---- World friends ----
+{
+  const p = new Progress();
+  const clear = (id: number) => p.finishRun({ level: getLevel(id).data, time: 99, deaths: 9, starIds: [] });
+  const ok: boolean[] = [];
+  (['seal', 'capybara', 'frog', 'sheep'] as const).forEach((id, i) => {
+    const base = (i + 1) * 100;
+    for (let n = 1; n < 15; n++) clear(base + n);
+    ok.push(!p.isSkinUnlocked(id));
+    ok.push(clear(base + 15).unlocked.skins.includes(id));
+  });
+  check('friends: each finished world unlocks its own', ok.length === 8 && ok.every(Boolean), ok.join());
+}
+
+// ---- Character perks ----
+{
+  const withPerk = (level: LevelData, id: SkinId): Sim => {
+    const s = sim(level);
+    s.p.perk = PERKS[id];
+    s.lv.setPerk(PERKS[id]);
+    s.p.reset(level.spawn);
+    return s;
+  };
+  const both = (level: LevelData, id: SkinId, go: (s: Sim) => number): [number, number] => [go(sim(level)), go(withPerk(level, id))];
+  const show = (v: [number, number]): string => v.map((x) => x.toFixed(2)).join(' → ');
+
+  const offEdge = lane(TileType.Ice);
+  const fall = both(offEdge, 'black-cat', (s) => { s.run(1); s.run(6, { targetAngle: Math.PI / 2 }); return s.lv.time; });
+  check('perk cat: falls later', fall[1] - fall[0] > 0.04, show(fall));
+  const turned = both(lane(TileType.Ice), 'penguin', (s) => { s.run(1); s.run(0.3, { targetAngle: 3 }); return s.p.heading; });
+  check('perk penguin: turns tighter', turned[1] > turned[0] * 1.08, show(turned));
+  const gust: EntityConfig = { type: 'wind', from: { x: 5, y: 0 }, to: { x: 39, y: 20 }, push: { x: 0, y: 2 }, cycleTime: 9, blowTime: 8, telegraphTime: 0.1 };
+  const blown = both(lane(TileType.Ice, [gust]), 'frost-cube', (s) => { s.run(1.2); return s.p.pos.y - 10; });
+  check('perk scarf: wind pushes half', Math.abs(blown[1] / blown[0] - 0.5) < 0.05, show(blown));
+  const crack = both(lane(TileType.CrackedIce), 'seal', (s) => { s.run(1.6); const k = [...s.lv.cracks.values()].filter((c) => c.phase === 'cracking').length; return k; });
+  check('perk seal: thin ice holds longer', crack[1] > crack[0], show(crack));
+  const hopLane = { ...lane(TileType.Ice), unlockHop: true };
+  const charge = both(hopLane, 'cyber-skater', (s) => { s.run(1); s.run(FIXED_DT, { hop: true }); return s.p.hopCooldown; });
+  check('perk neon: hop recharges faster', Math.abs(charge[1] - charge[0] * 0.8) < 0.01, show(charge));
+  const reach = both(hopLane, 'frog', (s) => { s.run(1); const x = s.p.pos.x; s.run(HOP_DASH_TIME, { hop: true }); s.run(FIXED_DT); return s.p.pos.x - x; });
+  check('perk frog: hops farther', reach[1] - reach[0] > 0.2, show(reach));
+  const flood = (seconds: number): EntityConfig => ({ type: 'tide', from: { x: 12, y: 0 }, to: { x: 12 + ICE_SPEED * seconds, y: 20 }, cycleTime: 9, activeDuration: 8, telegraphTime: 0.1 });
+  const burnt = [flood(0.3), flood(0.8)].map((e) => { const s = withPerk(lane(TileType.Ice, [e]), 'lava-core'); s.run(3.5); return s.deaths.length; });
+  check('perk ember: crosses a short burn, not a long one', burnt.join() === '0,1', burnt.join());
+  const star: EntityConfig = { type: 'star', id: 0, pos: { x: 12, y: 11.2 } };
+  const got = both(lane(TileType.Ice, [star]), 'golden-crown', (s) => { s.run(2.5); return s.lv.world.starsTaken; });
+  check('perk crown: picks up from farther', got.join() === '0,1', got.join());
+
+  const a = new Assist();
+  a.enabled = true;
+  a.perk = PERKS.capybara;
+  a.reset();
+  const calm = sim(lane(TileType.Ice));
+  for (let i = 0; i < 3; i++) { calm.lv.registerDeath(); a.onDeath(calm.lv); }
+  check('perk capybara: shield after 3 deaths', a.shield);
+  const w = new Assist();
+  w.perk = PERKS.sheep;
+  w.reset();
+  const sh = sim(lane(TileType.Ice));
+  for (let i = 0; i < 120; i++) { sh.run(FIXED_DT); w.update(sh.lv, sh.p, FIXED_DT); }
+  const fell = w.rescue(sh.p, 'fall');
+  const first = w.rescue(sh.p, 'saw');
+  sh.p.spawnHold = false;
+  for (let i = 0; i < 60; i++) { sh.run(FIXED_DT); w.update(sh.lv, sh.p, FIXED_DT); }
+  const second = w.rescue(sh.p, 'saw');
+  w.reset(true);
+  const carried = w.cushion;
+  w.reset();
+  check('perk sheep: one saw hit per run, falls not covered', !fell && first && !second && !carried && w.cushion);
+
+  const p = new Progress();
+  check('skins: a new player owns only the black cat', new Set(SKINS.map((s) => s.unlock.kind === 'free')).size === 2 && SKINS.filter((s) => s.unlock.kind === 'free').length === 1 && SKINS.every((s) => PERKS[s.id].text) && p.skin === 'black-cat');
+}
+
+// ---- Trails ----
+{
+  check('trails: none by default, nine to earn, each with a perk', new Progress().trail === 'none' && TRAILS.length === 10 && TRAILS.filter((t) => t.unlock.kind === 'free').length === 1 && TRAILS.every((t) => t.id === 'none' || !!TRAIL_PERKS[t.id].text));
+  check('trails: no trail adds nothing', perkOf('frog', 'none') === PERKS.frog);
+  const both = perkOf('black-cat', 'cloud');
+  check('trails: character and trail add up', Math.abs(both.coyote - PERKS['black-cat'].coyote * 1.3) < 1e-9 && perkOf('golden-crown', 'rainbow').magnet > PERKS['golden-crown'].magnet && perkOf('sheep', 'snow').cushion);
+  // A trail must stay weaker than the character with the same talent.
+  const pairs = [['seal', 'snow', 'crack'], ['black-cat', 'cloud', 'coyote'], ['penguin', 'water', 'turn'], ['cyber-skater', 'phantom', 'hopCooldown'], ['golden-crown', 'rainbow', 'magnet'], ['frost-cube', 'aurora', 'wind'], ['lava-core', 'flame', 'lavaGrace'], ['phantom-prism', 'stardust', 'airChain']] as const;
+  check('trails: weaker than characters', pairs.every(([s, t, k]) => Math.abs(TRAIL_PERKS[t][k] - NO_PERK[k]) < Math.abs(PERKS[s][k] - NO_PERK[k]) * 0.5));
+}
+
+// ---- Rewards of Hard and One Life ----
+{
+  Storage.remove('save'); // earlier tests finished the campaign
+  const p = new Progress();
+  const clear = (id: number, mode: 'normal' | 'hard') => p.finishRun({ level: getLevel(id).data, time: 999, deaths: 9, starIds: [], mode }).unlocked;
+  const world = (w: number, mode: 'normal' | 'hard') => Array.from({ length: 15 }, (_, i) => clear(w * 100 + i + 1, mode)).pop()!;
+  const normal = [1, 2, 3, 4].map((w) => world(w, 'normal'));
+  check('halo: frost after all four worlds, not before', normal.map((u) => u.halos.join()).join('|') === '|||halo-frost');
+  const hard = [1, 2, 3, 4].map((w) => world(w, 'hard'));
+  check('hard: each world gives its reward', hard.map((u) => [...u.trails, ...u.skins, ...u.halos].join()).join('|') === 'aurora|flame|firefly|phantom-prism,halo-ember', hard.map((u) => [...u.trails, ...u.skins, ...u.halos].join()).join('|'));
+  const got = (w: number, n: number) => { const u = p.recordRun(w, n); return [...u.trails, ...u.skins, ...u.halos].join(); };
+  const runs = [got(1, 4), got(2, 5), got(1, 5), got(3, 15), got(1, 15), got(2, 15), got(4, 14), got(4, 15)];
+  check('one life: 5 levels, a world, all worlds', runs.join('|') === '|stardust||ghost-cat||||halo-gold', runs.join('|'));
+  check('halo: equips only when earned', p.equipHalo('halo-gold') && p.halo === 'halo-gold' );
+  Storage.remove('save');
+  check('halo: a new player has none', new Progress().halo === 'halo-none' && !new Progress().equipHalo('halo-gold'));
+
+  // Ghost Cat: a saw that just grazes others misses it.
+  const saw: EntityConfig = { type: 'saw', radius: 0.4, waypoints: [{ x: 12, y: 10 + 0.4 + 0.245 }, { x: 12, y: 10 + 0.4 + 0.245 }], speed: 1 };
+  const hits = (['black-cat', 'ghost-cat'] as const).map((id) => {
+    const s = sim(lane(TileType.Ice, [saw]));
+    s.p.perk = PERKS[id];
+    s.lv.setPerk(PERKS[id]);
+    s.run(2.5);
+    return s.deaths.length;
+  });
+  check('perk ghost: near misses', hits.join() === '1,0', hits.join());
+}
+
+// ---- Halo perks ----
+{
+  const spike: EntityConfig = { type: 'spike', pos: { x: 12, y: 10 }, radius: 0.5, cycleTime: 9, activeDuration: 8.8, telegraphTime: 0.05 };
+  const tide: EntityConfig = { type: 'tide', from: { x: 18, y: 0 }, to: { x: 26, y: 20 }, cycleTime: 9, activeDuration: 8.8, telegraphTime: 0.05 };
+  const die = (e: EntityConfig, perk: typeof NO_PERK) => {
+    const s = sim(lane(TileType.Ice, [e]));
+    s.p.perk = perk;
+    s.lv.setPerk(perk);
+    s.run(4);
+    return s.deaths.length > 0;
+  };
+  const ember = perkOf('black-cat', 'none', 'halo-ember');
+  const seen = [die(spike, NO_PERK), die(spike, ember), die(tide, NO_PERK), die(tide, ember)].join();
+  check('halo ember: spikes and lava tide do nothing', seen === 'true,false,true,false', seen);
+
+  const run = (id: 'halo-frost' | 'halo-gold') => {
+    const a = new Assist();
+    a.perk = HALO_PERKS[id];
+    const out: boolean[] = [];
+    a.reset();
+    out.push(a.shield); // start of a run
+    a.shield = false; // spent
+    a.checkpoint();
+    out.push(a.shield); // next checkpoint
+    a.shield = false;
+    a.reset(true);
+    out.push(a.shield); // next level of a One Life run
+    a.reset();
+    out.push(a.shield); // new run
+    return out.join();
+  };
+  check('halo frost: one shield per run', run('halo-frost') === 'true,false,false,true', run('halo-frost'));
+  check('halo gold: a shield at every checkpoint', run('halo-gold') === 'true,true,true,true', run('halo-gold'));
+  check('halo: none adds nothing', perkOf('seal', 'none', 'halo-none') === PERKS.seal);
 }
 
 console.log(failures ? `\n${failures} FAILED` : '\nAll mechanics tests passed.');

@@ -1,7 +1,7 @@
 import { TileType, type Vec2 } from '../types';
 import type { EntityWorld } from '../EntityWorld';
 import type { PlayerPhysics } from '../../physics/PlayerPhysics';
-import { Course, type LevelDef, crystalAt, hsaw, laser, loopSaw, raft, ring, spike, vsaw } from './course';
+import { Course, type LevelDef, bumper, crystalAt, hsaw, laser, loopSaw, raft, ring, spike, vsaw } from './course';
 
 const E = 0;
 const S = Math.PI / 2;
@@ -204,4 +204,212 @@ export const queenOfWisps = (): LevelDef => {
   return c.build();
 };
 
-export const world3Hand = { fireflyFerry, moonlitFerry, glowcapGauntlet, queenOfWisps };
+// ---------------------------------------------------------------------------
+// 3-2 Lily Pads — a pond of round leaves that sink once you have stood on them. Every leaf holds
+// a dewdrop (crystal), so the next hop is always ready: find a rhythm and never look back.
+// ---------------------------------------------------------------------------
+const leaf = (c: Course, x: number, y: number, r = 2.1): void => {
+  c.add({ type: 'leaf', pos: { x, y }, radius: r }, crystalAt(x, y));
+  c.via([x, y, 0.9]);
+};
+export const lilyPads = (): LevelDef => {
+  const c = new Course({ id: 302, chapter: 3, name: 'Lily Pads', theme: 'fairy', unlockHop: true, parTime: 45, width: 62, height: 54 });
+  const w = 3.0;
+  // 1) A first row of leaves, close together.
+  c.pad(4, 9, E).lane([{ x: 4, y: 9.5 }, { x: 10, y: 9.5 }], w);
+  for (const [x, y] of [[14, 9], [20, 7], [26, 10], [32, 8]] as const) leaf(c, x, y);
+  c.lane([{ x: 36, y: 9 }, { x: 44, y: 9.5 }], w);
+  c.pad(46, 9, S);
+  // 2) A floating flower carries you over the deep water.
+  c.lane([{ x: 46.5, y: 10 }, { x: 46.5, y: 13 }], w);
+  const p = ferry(c, 0, { x: 46.5, y: 14.5 }, 0, 1, 9, 3.0);
+  c.lane([p, { x: 46.5, y: 34 }], w);
+  c.pad(46, 35, W);
+  // 3) The wide pond. The leaves swing out and back; straight over the middle there are only two.
+  c.lane([{ x: 45, y: 35.5 }, { x: 40, y: 35.5 }], w);
+  c.fork(
+    () => {
+      for (const [x, y] of [[36, 38], [36, 44], [31, 48], [25, 49], [19, 47], [15, 42.5], [13, 37]] as const) leaf(c, x, y);
+    },
+    () => {
+      for (const [x, y] of [[36, 33], [30.5, 33], [25, 34], [20, 34], [15, 33]] as const) leaf(c, x, y, 1.9);
+    },
+  );
+  c.lane([{ x: 12, y: 33.5 }, { x: 6, y: 33.5 }], w);
+  c.finish(3, 32, 6, 35);
+  c.star(20, 5.2).star(44.4, 20).star(25, 50.8);
+  return c.build();
+};
+
+// ---------------------------------------------------------------------------
+// 3-6 Topsy Grove — night among the trees. The path keeps changing between plain and purple ice,
+// so your hands have to change with it; bouncy mushrooms wait where you turn the wrong way.
+// ---------------------------------------------------------------------------
+export const topsyGrove = (): LevelDef => {
+  const c = new Course({ id: 306, chapter: 3, name: 'Topsy Grove', theme: 'fairy', unlockHop: true, parTime: 40, width: 62, height: 50, dark: true });
+  const w = 3.6;
+  // 1) One bend plain, one bend purple.
+  const s1 = [{ x: 4, y: 8.5 }, { x: 11, y: 8.5 }, { x: 18, y: 6 }, { x: 25, y: 10 }, { x: 32, y: 6 }, { x: 39, y: 10 }, { x: 47, y: 8.5 }];
+  c.pad(4, 8, E).lane(s1, w).wisps(s1);
+  c.paint([{ x: 22, y: 8 }, { x: 25, y: 10 }, { x: 28.5, y: 8 }], 5, TileType.CurseIce);
+  c.paint([{ x: 36, y: 8.2 }, { x: 39, y: 10 }, { x: 43, y: 9 }], 5, TileType.CurseIce);
+  // 2) The grove: trunks to round, a purple heart in the middle.
+  c.pad(49, 8, S);
+  c.lane([{ x: 49, y: 9 }, { x: 49, y: 16 }], w);
+  c.b.disk(46, 23, 9, TileType.Ice);
+  c.b.disk(46, 23, 4.6, TileType.CurseIce);
+  for (const [x, y, r] of [[52, 21, 1.6], [46, 17.5, 1.3], [40.5, 21, 1.5], [46, 28.6, 1.4]] as const) c.b.disk(x, y, r, TileType.Void);
+  c.add(bumper(46, 23, 0.6), bumper(43.4, 25, 0.5), bumper(48.8, 24.8, 0.5));
+  c.via([49, 17.5], [49, 20.5], [46.4, 21], [43.6, 22.4], [40.8, 25], [38, 28]);
+  c.lane([{ x: 40, y: 27.5 }, { x: 36, y: 31 }, { x: 35, y: 36 }], w);
+  c.wisps([{ x: 49, y: 12 }, { x: 49, y: 19 }, { x: 42, y: 22 }, { x: 40, y: 27 }, { x: 35, y: 35 }], 5);
+  // 3) Quick changes, two hops, then out of the wood.
+  c.pad(35, 37, S);
+  const s3 = [{ x: 35, y: 37 }, { x: 35, y: 42 }, { x: 31, y: 45.5 }, { x: 25, y: 45 }, { x: 18, y: 42.5 }, { x: 11, y: 45 }, { x: 5, y: 45 }];
+  c.lane(s3, w).wisps(s3);
+  c.paint([{ x: 28, y: 45.5 }, { x: 24.5, y: 45 }], 5, TileType.CurseIce);
+  c.paint([{ x: 19, y: 42.6 }, { x: 15, y: 43.4 }], 5, TileType.CurseIce);
+  c.gap(22, 44, -1, -0.35);
+  c.finish(2, 43, 5, 46);
+  c.star(39, 11.2).star(53.4, 25).star(18, 41.2);
+  return c.build();
+};
+
+// ---------------------------------------------------------------------------
+// 3-9 Hollow Roots — down into the dark for a key, along roots that crumble behind you, and back
+// out through a gate that was in plain sight all the time.
+// ---------------------------------------------------------------------------
+export const hollowRoots = (): LevelDef => {
+  const c = new Course({ id: 309, chapter: 3, name: 'Hollow Roots', theme: 'fairy', unlockHop: true, parTime: 45, width: 60, height: 50, dark: true });
+  const w = 3.0;
+  // 1) The hollow: the way on is locked, the key lies at the end of the root loop below.
+  c.pad(4, 10, E).lane([{ x: 4, y: 10.5 }, { x: 13, y: 10.5 }], w);
+  c.b.disk(19, 10.5, 6, TileType.Ice);
+  c.b.disk(19, 9, 1.8, TileType.Void);
+  const root = [{ x: 16.5, y: 15 }, { x: 13.5, y: 19 }, { x: 13.5, y: 24 }, { x: 18, y: 27.5 }, { x: 23.5, y: 25 }, { x: 24, y: 19.5 }, { x: 22, y: 14.5 }];
+  c.via([14.5, 12.2]).lane(root, w).wisps(root, 6);
+  c.paint(root.slice(1, 6), 4, TileType.CrackedIce);
+  c.add({ type: 'key', id: 'k', pos: { x: 18, y: 27.4 } });
+  c.add(spike(13.4, 21.5, 2.4, 0.7, 0.2), spike(24.2, 22, 2.4, 0.7, 0.6));
+  c.via([22.4, 12], [24, 10.5]);
+  c.lane([{ x: 24, y: 10.5 }, { x: 37, y: 10.5 }], w);
+  c.add({ type: 'gate', keyId: 'k', from: { x: 28, y: 8 }, to: { x: 28, y: 13 } });
+  // 2) Down the main root: blooms on the inside of every bend.
+  c.pad(38, 10, S);
+  const down = [{ x: 38.5, y: 11 }, { x: 38.5, y: 16 }, { x: 42.5, y: 20.5 }, { x: 42, y: 26 }, { x: 37, y: 30 }, { x: 37, y: 36 }];
+  c.lane(down, w).wisps(down, 6);
+  c.add(spike(41.4, 20.9, 2.2, 0.7, 0), spike(38.2, 30.3, 2.2, 0.7, 0.4));
+  c.gap(37, 33, 0, 1);
+  // 3) The last roots are thin: weave west and keep moving.
+  c.pad(37, 38, W);
+  const out = [{ x: 37, y: 38.5 }, { x: 31, y: 39 }, { x: 26, y: 42.5 }, { x: 20, y: 41 }, { x: 14, y: 37 }, { x: 8, y: 38.5 }, { x: 5, y: 38.5 }];
+  c.lane(out, w).wisps(out, 6);
+  c.paint(out.slice(1, 5), 4, TileType.CrackedIce);
+  c.gap(23, 42, -1, -0.2);
+  c.finish(2, 37, 5, 40);
+  c.star(19, 5.4).star(43.4, 22.5).star(12.6, 38.2);
+  return c.build();
+};
+
+// ---------------------------------------------------------------------------
+// 3-13 Elder Tree — climb the great tree in one long spiral of boughs to the very top, then
+// race down the other way round on a slide of blue ice.
+// ---------------------------------------------------------------------------
+export const elderTree = (): LevelDef => {
+  const cx = 26;
+  const cy = 26;
+  const c = new Course({ id: 313, chapter: 3, name: 'Elder Tree', theme: 'fairy', unlockHop: true, parTime: 48, width: 56, height: 56, tree: { pos: { x: cx, y: cy }, radius: 23 } });
+  const TURN = Math.PI * 2;
+  const pt = (a: number, r: number): Vec2 => ({ x: +(cx + Math.cos(a) * r).toFixed(2), y: +(cy + Math.sin(a) * r).toFixed(2) });
+  const rUp = (a: number): number => 21 - (12 * (a - W)) / TURN;
+  /** Points from angle a to b along a spiral arm. */
+  const arm = (r: (a: number) => number, a: number, b: number): Vec2[] => {
+    const n = Math.max(2, Math.round(Math.abs(b - a) / 0.32));
+    return Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n).map((q) => pt(q, r(q)));
+  };
+  const padAt = (p: Vec2, facing: number): void => void c.pad(Math.round(p.x), Math.round(p.y), facing);
+  const w = 3.2;
+  // --- Up: clockwise, inwards. Blooms on alternate sides of the bough, two broken spots.
+  const top = W + 7.75;
+  const mid = W + 3.5;
+  padAt(pt(W, rUp(W)), N);
+  c.lane(arm(rUp, W + 0.1, mid), w);
+  padAt(pt(mid, rUp(mid)), mid + Math.PI / 2);
+  c.lane([...arm(rUp, mid, top), { x: cx + 1.5, y: cy + 1 }], w);
+  for (const [a, side] of [[0.8, 1], [1.25, -1], [2.6, 1], [4.6, 1], [5.4, -1]] as const) {
+    const p = pt(W + a, rUp(W + a) + side * 0.75);
+    c.add(spike(p.x, p.y, 2.2, 0.7, a * 0.37));
+  }
+  for (const a of [1.95, 6.3]) {
+    const p = pt(W + a, rUp(W + a));
+    c.gap(p.x, p.y, -Math.sin(W + a), Math.cos(W + a), 2, 4.4);
+  }
+  // --- The top.
+  c.pad(cx, cy, W);
+  // --- Down: the other arm, anticlockwise, outwards, on blue ice.
+  const rDown = (a: number): number => rUp(a) - 6;
+  const start = W + 5.6;
+  const rest = W + 2.2;
+  const exit = W - 1.9;
+  const down1 = [{ x: cx - 2, y: cy - 1 }, ...arm(rDown, start, rest)];
+  c.lane(down1, w);
+  c.paint(arm(rDown, start - 0.9, rest + 0.35), 4, TileType.NitroIce);
+  padAt(pt(rest, rDown(rest)), rest - Math.PI / 2);
+  const last = arm(rDown, rest, exit);
+  c.lane(last, w);
+  c.paint(arm(rDown, rest - 0.3, exit + 0.35), 4, TileType.NitroIce);
+  const leap = pt(W + 0.55, rDown(W + 0.55));
+  c.gap(leap.x, leap.y, Math.sin(W + 0.55), -Math.cos(W + 0.55), 2, 4.4);
+  const f = last[last.length - 1]!;
+  c.finish(Math.round(f.x) - 2, Math.round(f.y) - 2, Math.round(f.x) + 1, Math.round(f.y) + 1);
+  for (const [a, r] of [[1.95, rUp(W + 1.95) + 0.8], [6.3, rUp(W + 6.3) - 0.7], [-0.5, rDown(W - 0.5) + 1]] as const) {
+    const p = pt(W + a, r);
+    c.star(p.x, p.y);
+  }
+  c.wisps(arm(rUp, W, top), 9).wisps(arm(rDown, start, exit), 12);
+  return c.build();
+};
+
+// ---------------------------------------------------------------------------
+// 3-14 Starlit Crossing — connect the stars. Shooting-star lanes of blue ice run from node to
+// node through the night; brake into each node, turn, and fly on.
+// ---------------------------------------------------------------------------
+export const starlitCrossing = (): LevelDef => {
+  const c = new Course({ id: 314, chapter: 3, name: 'Starlit Crossing', theme: 'fairy', unlockHop: true, parTime: 38, width: 66, height: 54, dark: true });
+  /** Fly from node to node; gaps are given per leg as a share of the way. */
+  const constellation = (nodes: Vec2[], gaps: Record<number, number>, blue: number[]): void => {
+    nodes.forEach((n, i) => {
+      if (i && i < nodes.length - 1) {
+        c.b.disk(n.x, n.y, 3, TileType.Ice);
+        c.add({ type: 'lantern', pos: { x: n.x, y: n.y } });
+      }
+    });
+    for (let i = 1; i < nodes.length; i++) {
+      const a = nodes[i - 1]!;
+      const b = nodes[i]!;
+      const l = Math.hypot(b.x - a.x, b.y - a.y);
+      const at = (d: number): Vec2 => ({ x: +(a.x + ((b.x - a.x) * d) / l).toFixed(2), y: +(a.y + ((b.y - a.y) * d) / l).toFixed(2) });
+      c.lane([a, b], 3.2);
+      if (blue.includes(i)) c.paint([at(3.4), at(l - 4.2)], 4, TileType.NitroIce);
+      const g = gaps[i];
+      if (g) {
+        const m = at(l * g);
+        c.gap(m.x, m.y, b.x - a.x, b.y - a.y);
+      }
+      c.add({ type: 'lantern', pos: at(l / 2) });
+    }
+  };
+  c.pad(5, 8, E);
+  constellation([{ x: 5, y: 8.5 }, { x: 18, y: 14 }, { x: 31, y: 6 }, { x: 44, y: 14 }, { x: 58, y: 9 }], { 2: 0.5 }, [2, 4]);
+  c.pad(58, 9, S);
+  constellation([{ x: 58.5, y: 9 }, { x: 56, y: 24 }, { x: 40, y: 20 }, { x: 28, y: 29 }, { x: 10, y: 24 }], { 1: 0.55, 4: 0.5 }, [1, 4]);
+  c.add(vsaw(49, 19, 26, 2.6, 0.2));
+  c.pad(9, 24, S);
+  constellation([{ x: 9.5, y: 24 }, { x: 10, y: 40 }, { x: 25, y: 46 }, { x: 38, y: 36 }, { x: 56, y: 40 }], { 1: 0.5, 3: 0.5 }, [1, 2, 4]);
+  c.add(vsaw(46, 34, 42, 2.8, 0.5));
+  c.finish(55, 38, 58, 41);
+  c.star(31, 4.2).star(27.6, 30.8).star(9, 42);
+  return c.build();
+};
+
+export const world3Hand = { fireflyFerry, moonlitFerry, glowcapGauntlet, queenOfWisps, lilyPads, topsyGrove, hollowRoots, elderTree, starlitCrossing };

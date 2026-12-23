@@ -1,3 +1,4 @@
+import { along } from '../Bot';
 import { TileType } from '../types';
 import { Course, type LevelDef, crystalAt, hsaw, raft } from './course';
 
@@ -42,7 +43,10 @@ const l7 = (): LevelDef => {
   const c = new Course({ id: 7, chapter: 2, name: 'Thin Crust', theme: 'rift', unlockHop: true, parTime: 38, width: 66, height: 46 });
   const w = 2.4;
   const r1 = [{ x: 4, y: 8.5 }, { x: 12, y: 8.5 }, { x: 18, y: 6 }, { x: 24, y: 6 }, { x: 30, y: 10 }, { x: 36, y: 11 }, { x: 42, y: 8 }, { x: 50, y: 8.5 }];
-  c.pad(4, 8, E).lane([...r1, ...eastTurn(50, 8.5).slice(1)], w);
+  c.pad(4, 8, E).fork(
+    () => c.lane([...r1, ...eastTurn(50, 8.5).slice(1)], w),
+    () => c.go(...along([...r1.slice(0, -1), { x: 47.4, y: 8.1 }])).rungs(48, 7.5),
+  );
   c.paint(r1.slice(1), 3.4, TileType.CrackedIce);
   c.pad(48, 22, W);
   const r2 = [{ x: 48, y: 22.5 }, { x: 10, y: 22.5 }, { x: 5.5, y: 25 }, { x: 4, y: 29.5 }];

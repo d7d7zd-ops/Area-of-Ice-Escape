@@ -1,9 +1,11 @@
 import {
   CAMERA_FOLLOW_RATE,
   CAMERA_LOOK_RATE,
-  CAMERA_LOOKAHEAD,
+  CAMERA_LOOK_MAX,
+  CAMERA_LOOK_TIME,
   CAMERA_MAX_PX,
   CAMERA_MIN_PX,
+  CAMERA_MIN_TILES_X,
   CAMERA_VISIBLE_AREA,
 } from '../config/constants';
 import type { Vec2 } from '../level/types';
@@ -33,7 +35,7 @@ export class Camera {
   resize(w: number, h: number): void {
     this.viewW = w;
     this.viewH = h;
-    this.scale = clamp(Math.sqrt((w * h) / CAMERA_VISIBLE_AREA), CAMERA_MIN_PX, CAMERA_MAX_PX);
+    this.scale = clamp(Math.min(Math.sqrt((w * h) / CAMERA_VISIBLE_AREA), w / CAMERA_MIN_TILES_X), CAMERA_MIN_PX, CAMERA_MAX_PX);
   }
 
   snap(p: Vec2): void {
@@ -46,9 +48,10 @@ export class Camera {
   /** Smoothly follow `target`, leading along `vel` (tiles/s). */
   follow(target: Vec2, vel: Vec2, dt: number): void {
     if (this.pull) return;
-    const sp = Math.hypot(vel.x, vel.y);
-    const lx = sp > 0.01 ? (vel.x / sp) * CAMERA_LOOKAHEAD : 0;
-    const ly = sp > 0.01 ? (vel.y / sp) * CAMERA_LOOKAHEAD : 0;
+    const mx = (this.viewW / this.scale) * CAMERA_LOOK_MAX;
+    const my = (this.viewH / this.scale) * CAMERA_LOOK_MAX;
+    const lx = clamp(vel.x * CAMERA_LOOK_TIME, -mx, mx);
+    const ly = clamp(vel.y * CAMERA_LOOK_TIME, -my, my);
     const kl = expFactor(CAMERA_LOOK_RATE, dt);
     this.look.x += (lx - this.look.x) * kl;
     this.look.y += (ly - this.look.y) * kl;

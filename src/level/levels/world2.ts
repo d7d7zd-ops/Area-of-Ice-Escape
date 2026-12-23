@@ -1,3 +1,4 @@
+import { along } from '../Bot';
 import { TileType, type EntityConfig, type Vec2 } from '../types';
 import { Course, type LevelDef, crystalAt, laser, ring, spike } from './course';
 
@@ -214,4 +215,55 @@ export const heartOfTheVolcano = (): LevelDef => {
   return c.build();
 };
 
-export const world2Hand = { cinderSteps, beamForge, eruption, heartOfTheVolcano };
+// ---------------------------------------------------------------------------
+// 2-14 Pyroclast — the mountain falls apart behind you. Every stretch of ice crumbles into the
+// lava right on your heels, up the slope and round the crater to the one spot that holds.
+// ---------------------------------------------------------------------------
+export const pyroclast = (): LevelDef => {
+  const c = new Course({ id: 214, chapter: 2, name: 'Pyroclast', theme: 'magma', unlockHop: true, parTime: 52, width: 74, height: 64 });
+  const w = 3.2;
+  const run = (path: Vec2[], cp: number, speed: number, headStart = 4): void => {
+    c.lane(path, w);
+    c.add({ type: 'collapse', path, width: 6, speed, headStart, triggerCheckpointId: cp });
+  };
+  // 1) Learn it: open bends, a break that is slower than you.
+  c.pad(4, 57, E);
+  run([{ x: 4, y: 57.5 }, { x: 14, y: 57.5 }, { x: 21, y: 54.5 }, { x: 29, y: 54.5 }, { x: 36, y: 58 }, { x: 44, y: 58 }, { x: 51, y: 55 }, { x: 60, y: 55 }], 0, 4.3);
+  // 2) Up and west between the vents, with a hop.
+  c.pad(62, 55, N);
+  run([{ x: 62, y: 55 }, { x: 62, y: 49 }, { x: 58.5, y: 44 }, { x: 51, y: 42.5 }, { x: 43, y: 44.5 }, { x: 34, y: 42 }, { x: 25, y: 44 }, { x: 14, y: 42.5 }], 1, 4.5);
+  c.gap(47, 43.5, -1, 0.2);
+  c.add(spike(43, 43.3, 1.9, 0.7, 0), spike(34, 43.2, 1.9, 0.7, 0.35), spike(25, 42.8, 1.9, 0.7, 0.7));
+  // 3) Flat out on blue ice up the west face.
+  c.pad(14, 42, N);
+  const face = [{ x: 14, y: 42 }, { x: 14, y: 34 }, { x: 11, y: 27 }, { x: 11, y: 18 }, { x: 14, y: 11 }, { x: 21, y: 7.5 }, { x: 32, y: 7.5 }, { x: 42, y: 7.5 }];
+  run(face, 2, 5.8);
+  c.paint([{ x: 14, y: 36 }, ...face.slice(1, 5).filter((p) => p.y < 34), { x: 17, y: 8.8 }], w + 0.8, TileType.NitroIce);
+  c.gap(29, 7.5, 1, 0);
+  // 4) Round the crater rim and in to the summit. The rim is one leap from the inner turn.
+  c.pad(43, 7, E);
+  const cx = 56;
+  const cy = 18;
+  const turn = (a: number): Vec2 => {
+    const r = 10.5 - (5 * (a - N)) / (Math.PI * 2);
+    return { x: +(cx + Math.cos(a) * r).toFixed(2), y: +(cy + Math.sin(a) * r).toFixed(2) };
+  };
+  const spiral = (from: number, to: number): Vec2[] => Array.from({ length: Math.round((to - from) / 0.3) + 1 }, (_, i) => turn(from + i * 0.3));
+  const rim = [{ x: 43, y: 7.5 }, { x: 50, y: 7.2 }, ...spiral(N + 0.15, N + 8.25), { x: cx - 0.5, y: cy - 0.5 }];
+  const leap = N + 2.1;
+  c.fork(
+    () => run(rim, 3, 4.7),
+    () => {
+      c.go(...along([...rim.slice(0, 2), ...spiral(N + 0.15, leap)]));
+      const inner = turn(leap + Math.PI * 2);
+      c.via([inner.x, inner.y, 0.9]);
+      c.go(...along([inner, ...spiral(leap + Math.PI * 2 + 0.3, N + 8.25), { x: cx - 0.5, y: cy - 0.5 }]));
+    },
+  );
+  c.finish(cx - 2, cy - 2, cx, cy);
+  const far = turn(N + 4.2);
+  c.star(25, 55.6).star(34, 40.9).star(far.x, far.y);
+  return c.build();
+};
+
+export const world2Hand = { cinderSteps, beamForge, eruption, heartOfTheVolcano, pyroclast };

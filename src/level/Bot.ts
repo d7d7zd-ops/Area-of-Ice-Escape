@@ -2,6 +2,7 @@ import { FIXED_DT, HITBOX_R, HOP_DISTANCE } from '../config/constants';
 import { pointSegDistSq } from '../physics/Collision';
 import { simStep, type SimEvent } from '../engine/SimCore';
 import { PlayerPhysics, type SteerInput } from '../physics/PlayerPhysics';
+import { NO_PERK, type Perk } from '../config/perks';
 import type { EntityWorld } from './EntityWorld';
 import { LevelManager } from './LevelManager';
 import { pointsAlong } from './levels/builder';
@@ -194,10 +195,13 @@ export const runBot = (
    */
   respawnAt = 0,
   respawnWait = 0,
+  perk: Perk = NO_PERK,
 ): RunResult => {
   const lv = new LevelManager();
   lv.load(level);
+  lv.setPerk(perk);
   const p = new PlayerPhysics();
+  p.perk = perk;
   p.hopUnlocked = level.unlockHop;
   p.reset(lv.activeCheckpoint);
   let bot = new Bot(route, waits);
@@ -267,17 +271,18 @@ export const solveLevel = (
   route: BotRoute,
   maxWait = 8,
   timeScale = 1,
+  perk: Perk = NO_PERK,
 ): { ok: boolean; waits: number[]; best: RunResult } => {
   const stops = route.filter((s) => s.stop).length;
   const waits: number[] = route.filter((s) => s.stop).map((s) => s.wait ?? 0);
-  let best = runBot(level, route, waits, 180, timeScale);
+  let best = runBot(level, route, waits, 180, timeScale, 0, 0, perk);
   for (let k = 0; k < stops; k++) {
     if (best.result === 'finish') break;
     if (best.stopsDone > k + 1) continue;
     let found = false;
     for (let w = 0; w <= maxWait + 1e-9; w += 0.1) {
       waits[k] = +w.toFixed(1);
-      const r = runBot(level, route, waits, 180, timeScale);
+      const r = runBot(level, route, waits, 180, timeScale, 0, 0, perk);
       if (r.result === 'finish' || r.stopsDone > k + 1) {
         best = r;
         found = true;

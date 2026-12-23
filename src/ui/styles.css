@@ -25,7 +25,9 @@
   z-index: 10;
 }
 #ui * { box-sizing: border-box; }
-#ui button { font-family: inherit; font-size: inherit; color: inherit; cursor: pointer; }
+#ui button { font-family: inherit; font-size: inherit; cursor: pointer; }
+/* No specificity, so button variants can set their own text colour. */
+:where(#ui button) { color: inherit; }
 .hidden { display: none !important; }
 
 /* ---------------------------------------------------------------- HUD */
@@ -40,6 +42,11 @@
   border: 1px solid var(--line);
 }
 .badge.deaths { background: rgba(255, 46, 99, 0.88); border-color: rgba(255, 255, 255, 0.25); }
+.badge .par { margin-left: 0.5em; color: var(--gold); font-size: 0.85em; }
+.badge .par.missed { color: #fff; opacity: 0.45; text-decoration: line-through; }
+.skip-btn { position: absolute; left: 50%; bottom: calc(18px + var(--sab)); transform: translateX(-50%); pointer-events: auto; background: rgba(6, 16, 31, 0.8); border-color: var(--cyan); }
+.skip-btn:hover, .skip-btn:focus-visible { background: rgba(20, 60, 80, 0.9); }
+.skip-btn:active { transform: translateX(-50%) scale(0.96); }
 .badge.deaths.bump { animation: bump 0.25s ease-out; }
 @keyframes bump { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
 .hud-right {
@@ -137,6 +144,7 @@
 .card .num { font-size: 1.9em; font-weight: 900; line-height: 1; }
 .card .name { font-weight: 800; font-size: 0.85em; opacity: 0.9; }
 .card .meta { font-size: 0.75em; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.card .goal { font-size: 0.75em; color: var(--gold); font-variant-numeric: tabular-nums; }
 .card.locked { opacity: 0.45; cursor: default; }
 .card.next { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(255, 212, 0, 0.25); }
 .stars { letter-spacing: 0.1em; color: var(--gold); font-size: 1.05em; }
@@ -169,6 +177,8 @@
 .criteria li { margin: 0.25em 0; opacity: 0.55; display: flex; align-items: center; gap: 0.5em; }
 .criteria li.ok { opacity: 1; }
 .criteria .medal { width: 1.1em; height: 1.1em; }
+.friend { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.7em; }
+.friend canvas { width: 80px; height: 60px; border-radius: 10px; background: radial-gradient(circle at 50% 45%, #1e3d63, #0b1d3a); }
 .unlock-note { margin: 0 0 1em; padding: 0.5em; border-radius: 12px; background: rgba(255, 212, 0, 0.14); border: 1px solid rgba(255, 212, 0, 0.4); font-weight: 800; }
 
 /* ---------------------------------------------------------------- shop */
@@ -178,6 +188,8 @@
 .item.equipped { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(92, 225, 230, 0.3); }
 .item canvas { width: 96px; height: 72px; border-radius: 10px; background: radial-gradient(circle at 50% 45%, #1e3d63, #0b1d3a); }
 .item .name { font-weight: 800; font-size: 0.85em; }
+.item .perk { font-size: 0.74em; line-height: 1.3; opacity: 0.9; flex: 1; }
+.item .perk b { display: block; color: var(--cyan); }
 .item .req { font-size: 0.72em; opacity: 0.7; min-height: 1.2em; }
 
 /* ---------------------------------------------------------------- pause / help */
@@ -267,3 +279,45 @@
   .story-art { max-height: 38vh; width: auto; margin: 0 auto 0.4em; }
   .world-card { min-height: 130px; }
 }
+
+/* ---------------------------------------------------------------- lessons */
+.screen.lesson { align-items: flex-end; }
+.lesson-text { margin: 0 0 1em; font-size: 1.08em; line-height: 1.45; }
+.lesson-text b { color: var(--cyan); }
+@media (max-height: 460px) {
+  .screen.lesson .panel { padding: 0.5em 1em; }
+  .lesson-text { margin-bottom: 0.5em; }
+}
+
+/* ---------------------------------------------------------------- Frost Energy */
+.badge.style { color: #fff; background: linear-gradient(90deg, rgba(38, 150, 214, 0.95) var(--energy, 0%), rgba(8, 20, 50, 0.72) var(--energy, 0%)); }
+.badge.style.full { color: #2b1d00; background: var(--gold); border-color: #fff; animation: ready 0.7s ease-in-out infinite alternate; }
+@keyframes ready { to { transform: scale(1.08); } }
+.badge.shield { display: flex; align-items: center; gap: 0.35em; color: #0b2a4a; background: #bff6ff; border-color: #fff; }
+.badge.shield.hidden { display: none; }
+.badge.shield svg { width: 1.1em; height: 1.1em; fill: #2a7fc0; }
+.style-row { margin-top: 0.4em; font-variant-numeric: tabular-nums; }
+.grade { font-size: 1.5em; font-weight: 900; margin: 0 0.15em; }
+.grade.g-S { color: var(--gold); text-shadow: 0 0 14px rgba(255, 212, 0, 0.7); }
+.grade.g-A { color: var(--cyan); }
+.grade.g-B { color: #c3b4ff; }
+.grade.g-C { color: #b9c4d2; }
+
+/* Trails and halos have large moving previews. */
+.shop-grid.trails { grid-template-columns: repeat(5, 1fr); }
+.shop-grid.halos { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 860px) { .shop-grid.trails { grid-template-columns: repeat(3, 1fr); } }
+.shop-grid.trails .item canvas, .shop-grid.halos .item canvas { width: 100%; max-width: 140px; height: auto; aspect-ratio: 4 / 3; }
+@media (max-width: 560px) { .shop-grid.trails, .shop-grid.halos { grid-template-columns: repeat(2, 1fr); } }
+
+/* What a world gives in the chosen mode. */
+.rewards { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 0.9em; }
+.reward { display: flex; align-items: center; gap: 0.6em; padding: 0.35em 0.8em 0.35em 0.35em; border-radius: 12px; border: 2px solid var(--line); background: rgba(255, 255, 255, 0.05); font-size: 0.74em; text-align: left; }
+.reward canvas { width: 56px; height: 42px; border-radius: 8px; background: radial-gradient(circle at 50% 45%, #1e3d63, #0b1d3a); }
+.reward span { display: block; opacity: 0.8; }
+.reward .n { color: var(--cyan); font-weight: 800; opacity: 1; }
+.reward.got { border-color: var(--cyan); }
+@media (min-width: 861px) { .shop-grid.skins { grid-template-columns: repeat(6, 1fr); } }
+@media (max-width: 560px) { .reward { width: 100%; } }
+@media (max-width: 560px) { .badge.shield span { display: none; } }
+.item .btn.small { white-space: nowrap; padding-inline: 0.8em; }

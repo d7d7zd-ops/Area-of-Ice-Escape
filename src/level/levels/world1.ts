@@ -1,4 +1,5 @@
-import { TileType, type Vec2 } from '../types';
+import { TileType, type Storm, type Vec2 } from '../types';
+import { pointsAlong } from './builder';
 import { Course, type LevelDef, crystalAt, hsaw, loopSaw, ring, spike, vsaw } from './course';
 
 const E = 0;
@@ -24,7 +25,7 @@ const island = (c: Course, x: number, y: number): void => {
 // Wide river of ice: slide, stop on a drift, watch the saw, go.
 // ---------------------------------------------------------------------------
 export const snowdriftSaws = (): LevelDef => {
-  const c = new Course({ id: 103, chapter: 1, name: 'Snowdrift Saws', theme: 'glacier', unlockHop: false, parTime: 46, width: 72, height: 46 });
+  const c = new Course({ id: 103, chapter: 1, name: 'Snowdrift Saws', theme: 'glacier', unlockHop: false, parTime: 34, width: 72, height: 30 });
   const w = 3.6;
   // Row 1: drifts at 14 and 32, saws sweep across the lane just past each drift.
   c.pad(4, 8, E);
@@ -43,30 +44,21 @@ export const snowdriftSaws = (): LevelDef => {
   island(c, 44, 22.5);
   c.add(hsaw(21.4, 41, 28, 2.4, 0));
   c.via([40, 23.2], [29, 23.2]);
-  island(c, 24, 22.5);
-  c.add(vsaw(19, 20.9, 24.1, 2.4, 0.5));
-  c.via([20, 22.5]);
-  c.lane([{ x: 14, y: 22.5 }, ...westTurn(10, 22.5).slice(1)], w);
-  // Row 3: two orbiting saws around drifts, then the finish.
-  c.pad(14, 36, E);
-  c.b.corridor([{ x: 14, y: 36.5 }, { x: 62, y: 36.5 }], w, TileType.Ice, TileType.Void);
-  c.add(loopSaw(ring(27, 36.5, 1.5, 0, Math.PI * 2, 8).slice(0, 8).map((p) => [p.x, p.y] as [number, number]), 2.6));
-  island(c, 21, 36.5);
-  c.via([25, 36.5], [30, 36.5]);
-  island(c, 33, 36.5);
-  c.add(loopSaw(ring(41, 36.5, 1.5, 0, Math.PI * 2, 8).slice(0, 8).map((p) => [p.x, p.y] as [number, number]), 3.0, 0.5));
-  c.via([38, 36.5], [46, 36.5], [56, 36.5]);
-  c.finish(60, 35, 63, 38);
-  c.star(19, 7.2).star(34.5, 21.3).star(41, 38.3);
+  island(c, 23, 22.5);
+  // One orbiting saw guards the finish.
+  c.add(loopSaw(ring(16, 22.5, 1.5, 0, Math.PI * 2, 8).slice(0, 8).map((p) => [p.x, p.y] as [number, number]), 2.6));
+  c.via([19, 22.5], [12, 22.5]);
+  c.finish(6, 21, 9, 23);
+  c.star(19, 7.2).star(34.5, 21.3).star(16, 24.1);
   return c.build();
 };
 
 // ---------------------------------------------------------------------------
-// 1-6 Frostbite Bends — four rows of S-bends. Every bend hides a pulsing spike on its inside
+// 1-8 Frostbite Bends — three rows of S-bends. Every bend hides a pulsing spike on its inside
 // apex: cut the corner for speed (and time it), or swing wide and stay safe.
 // ---------------------------------------------------------------------------
 export const frostbiteBends = (): LevelDef => {
-  const c = new Course({ id: 106, chapter: 1, name: 'Frostbite Bends', theme: 'glacier', unlockHop: false, parTime: 62, width: 70, height: 60 });
+  const c = new Course({ id: 108, chapter: 1, name: 'Frostbite Bends', theme: 'glacier', unlockHop: true, parTime: 46, width: 70, height: 46 });
   const w = 3.4;
   const A = 2.0; // bend amplitude
   /** One row of bends. dir +1 = eastbound. Returns nothing; adds lane, spikes and an outside line. */
@@ -86,26 +78,26 @@ export const frostbiteBends = (): LevelDef => {
   // Row 1
   c.pad(6, 8, E);
   bends(8.5, 1, 2.6, () => undefined);
-  c.lane([{ x: 56, y: 8.5 }, ...eastTurn(58, 8.5).slice(1)], w);
+  c.fork(
+    () => c.lane([{ x: 56, y: 8.5 }, ...eastTurn(58, 8.5).slice(1)], w),
+    () => c.via([56, 8.2]).rungs(57, 8.5),
+  );
   // Row 2 (west): + saws crossing between bends.
   c.pad(56, 22, W);
   bends(22.5, -1, 2.4, (xs) => {
     c.add(vsaw((xs[1]! + xs[2]!) / 2, 20, 25, 2.6, 0), vsaw((xs[3]! + xs[4]!) / 2, 20, 25, 2.6, 0.5));
   });
   c.lane([{ x: 8, y: 22.5 }, ...westTurn(6, 22.5).slice(1)], w);
-  // Row 3 (east): faster pulse + an orbiting saw beside the middle bend.
+  // Row 3 (east): fastest pulse + an orbiting saw beside the middle bend, one hop to the line.
   c.pad(10, 36, E);
-  bends(36.5, 1, 2.0, (xs) => {
+  bends(36.5, 1, 1.9, (xs) => {
     c.add(loopSaw(ring((xs[2]! + xs[3]!) / 2, 36.5, 1.1, 0, Math.PI * 2, 8).slice(0, 8).map((p) => [p.x, p.y] as [number, number]), 2.2, 0.25));
   });
-  c.lane([{ x: 56, y: 36.5 }, ...eastTurn(58, 36.5).slice(1)], w);
-  // Row 4 (west): fastest pulse, then the finish.
-  c.pad(56, 50, W);
-  bends(50.5, -1, 1.8, () => undefined);
-  c.lane([{ x: 8, y: 50.5 }, { x: 5, y: 50.5 }], w);
-  c.finish(2, 49, 5, 52);
+  c.lane([{ x: 56, y: 36.5 }, { x: 64, y: 36.5 }], w);
+  c.gap(59, 36.5, 1, 0);
+  c.finish(63, 35, 66, 38);
   // Stars sit on the risky inside lines.
-  c.star(17, 8.5 - A + 0.7).star(64 - 27, 22.5 + A - 0.7).star(64 - 37, 50.5 - A + 0.7);
+  c.star(17, 8.5 - A + 0.7).star(64 - 27, 22.5 + A - 0.7).star(37, 36.5 - A + 0.7);
   return c.build();
 };
 
@@ -216,4 +208,65 @@ export const frostKingsGate = (): LevelDef => {
   return c.build();
 };
 
-export const world1Hand = { snowdriftSaws, frostbiteBends, auroraLeap, frostKingsGate };
+// ---------------------------------------------------------------------------
+// 1-14 Whiteout Run — blizzards swallow the track. Pairs of trail flags are all that shows, so
+// steer from gate to gate; the way without flags is short, and a leap into the white.
+// ---------------------------------------------------------------------------
+export const whiteoutRun = (): LevelDef => {
+  const storm: Storm = { cycleTime: 6.4, blowTime: 2.8 };
+  const c = new Course({ id: 114, chapter: 1, name: 'Whiteout Run', theme: 'glacier', unlockHop: true, parTime: 44, width: 66, height: 58, storm });
+  const w = 3.4;
+  /** Flag gates on both edges along a path. */
+  const gates = (pts: Vec2[], every = 4.6, half = 1.45): void => {
+    const p = pointsAlong(pts, every, every / 2);
+    p.forEach((q, i) => {
+      const a = p[Math.max(0, i - 1)]!;
+      const b = p[Math.min(p.length - 1, i + 1)]!;
+      const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      for (const k of [-half, half]) c.add({ type: 'flag', pos: { x: +(q.x - ((b.y - a.y) / l) * k).toFixed(2), y: +(q.y + ((b.x - a.x) / l) * k).toFixed(2) } });
+    });
+  };
+  /** Gusts come with the whiteout, never without it. */
+  const wind = (x0: number, y0: number, x1: number, y1: number, px: number, py: number): void => {
+    const telegraphTime = 0.9;
+    c.add({ type: 'wind', from: { x: x0, y: y0 }, to: { x: x1, y: y1 }, push: { x: px, y: py }, cycleTime: storm.cycleTime, blowTime: storm.blowTime, telegraphTime, phaseOffset: (storm.blowTime + telegraphTime) / storm.cycleTime });
+  };
+  // 1) Learn to read the flags: open bends, no other danger.
+  c.pad(4, 8, E);
+  const s1 = [{ x: 4, y: 8.5 }, { x: 13, y: 8.5 }, { x: 20, y: 6 }, { x: 28, y: 9 }, { x: 36, y: 12 }, { x: 44, y: 9 }, { x: 52, y: 8.5 }];
+  c.lane(s1, w);
+  gates(s1);
+  wind(24, 4, 48, 15, 0, 1.0);
+  // 2) The frozen lake: holes in the ice, one marked way round them, a saw on patrol.
+  c.pad(54, 8, S);
+  c.lane([{ x: 54, y: 9 }, { x: 54, y: 17 }], w);
+  c.rect(38, 16, 60, 32, TileType.Ice);
+  for (const [x, y, r] of [[49.5, 21, 2.6], [43, 23.5, 2], [56, 26.5, 2], [47, 29.6, 1.8]] as const) c.b.disk(x, y, r, TileType.Void);
+  const lake = [{ x: 54, y: 17 }, { x: 54.6, y: 21.5 }, { x: 51.8, y: 25.2 }, { x: 47, y: 25.6 }, { x: 43, y: 27.8 }, { x: 37, y: 28.5 }, { x: 32, y: 28.5 }];
+  c.lane(lake, w);
+  gates(lake, 4.2, 1.2);
+  c.add(loopSaw(ring(49.5, 21, 3.4, 0, Math.PI * 2, 12).slice(0, 12).map((p) => [p.x, p.y] as [number, number]), 2.6));
+  // 3) The marked way swings wide. Straight down lies nothing but white… and two floes.
+  c.pad(32, 28, W);
+  c.fork(
+    () => {
+      const far = [{ x: 32, y: 28.5 }, { x: 24, y: 28.5 }, { x: 18, y: 31 }, { x: 15.5, y: 35.5 }, { x: 18, y: 40 }, { x: 24, y: 42.5 }, { x: 32, y: 42.5 }];
+      c.lane(far, w);
+      gates(far);
+    },
+    () => c.rungs(31, 28.5),
+  );
+  wind(13, 26, 26, 45, 1.0, 0);
+  // 4) Home stretch: gaps, with flags on their edges.
+  c.pad(32, 42, E);
+  const home = [{ x: 32, y: 42.5 }, { x: 42, y: 42.5 }, { x: 47.5, y: 45.5 }, { x: 47, y: 51 }, { x: 40, y: 53.5 }, { x: 28, y: 53.5 }, { x: 13, y: 53.5 }];
+  c.lane(home, w);
+  gates(home, 4.4);
+  c.gap(32, 53.5, -1, 0).gap(17, 53.5, -1, 0);
+  wind(20, 50, 38, 57, 0, -1.0);
+  c.finish(9, 52, 12, 55);
+  c.star(40.5, 18.2).star(31.5, 36).star(48.6, 48);
+  return c.build();
+};
+
+export const world1Hand = { snowdriftSaws, frostbiteBends, auroraLeap, whiteoutRun, frostKingsGate };
