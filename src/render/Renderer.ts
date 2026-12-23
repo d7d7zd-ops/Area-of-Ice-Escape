@@ -237,16 +237,21 @@ export class Renderer {
   /** Cracks and heat just ahead of the break, plates tumbling into the lava just behind it. */
   private drawBreak(tiles: readonly BrokenTile[], time: number): void {
     const ctx = this.ctx;
-    for (const { x, y, ahead } of tiles) {
-      if (ahead >= 0) {
+    // One clip for all of them: the coastline is a long path.
+    if (tiles.some((b) => b.ahead >= 0)) {
+      ctx.save();
+      ctx.clip(this.baker.coast);
+      for (const { x, y, ahead } of tiles) {
+        if (ahead < 0) continue;
         const sev = 1 - ahead / WARN_TILES;
-        ctx.save();
-        ctx.clip(this.baker.coast);
         ctx.fillStyle = `rgba(255,105,15,${0.8 * sev * (0.8 + 0.2 * Math.sin(time * 20 + x))})`;
         ctx.fillRect(x, y, 1, 1);
         drawCrackPattern(ctx, x, y, sev);
-        ctx.restore();
-      } else if (ahead > -FALL_TILES) {
+      }
+      ctx.restore();
+    }
+    for (const { x, y, ahead } of tiles) {
+      if (ahead < 0 && ahead > -FALL_TILES) {
         const f = -ahead / FALL_TILES;
         const g = ctx.createRadialGradient(x + 0.5, y + 0.6, 0, x + 0.5, y + 0.6, 1);
         g.addColorStop(0, `rgba(255,150,40,${0.6 * (1 - f)})`);
@@ -357,7 +362,7 @@ export class Renderer {
       const row = g[y]!;
       for (let x = x0; x <= x1; x++) {
         const tt = row[x]!;
-        if (view.world.collapses.length && view.world.goneAt(x, y)) continue;
+        if (tt < TileType.NitroIce || tt === TileType.Finish || (view.world.collapses.length && view.world.goneAt(x, y))) continue;
         if (tt === TileType.NitroIce) {
           // White chevrons scrolling along the lane, fading at both ends of their tile.
           const off = (t * 2.2 + (x % 2) * 0.5) % 1;
